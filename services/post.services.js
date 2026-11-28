@@ -67,6 +67,8 @@ async function create(user_id, contenido, community_id, file = null) {
     }
 
     let uploaded_image_url = ""
+    let uploaded_image_width = null
+    let uploaded_image_height = null
     if (hasFile) {
         const uploaded = await storage_service.uploadImage(file.buffer, {
             folder: "posts",
@@ -74,6 +76,8 @@ async function create(user_id, contenido, community_id, file = null) {
             maxDimension: POST_IMAGE_MAX_DIMENSION
         })
         uploaded_image_url = uploaded.url
+        uploaded_image_width = uploaded.width ?? null
+        uploaded_image_height = uploaded.height ?? null
     }
 
     try {
@@ -83,7 +87,9 @@ async function create(user_id, contenido, community_id, file = null) {
             valid_contenido,
             resolved_community_id,
             menciones,
-            uploaded_image_url
+            uploaded_image_url,
+            uploaded_image_width,
+            uploaded_image_height
         )
 
         await notification_service.notifyMentions({
@@ -239,6 +245,8 @@ async function update(post_id, user_id, contenido, { file = null, removeImage = 
 
     let uploaded_image_url = ""
     let next_image_url = undefined
+    let next_image_width = undefined
+    let next_image_height = undefined
 
     if (hasNewFile) {
         const uploaded = await storage_service.uploadImage(file.buffer, {
@@ -248,8 +256,12 @@ async function update(post_id, user_id, contenido, { file = null, removeImage = 
         })
         uploaded_image_url = uploaded.url
         next_image_url = uploaded_image_url
+        next_image_width = uploaded.width ?? null
+        next_image_height = uploaded.height ?? null
     } else if (removeImage && previous_image_url) {
         next_image_url = ""
+        next_image_width = null
+        next_image_height = null
     }
 
     let updated_post
@@ -259,7 +271,9 @@ async function update(post_id, user_id, contenido, { file = null, removeImage = 
             post_id,
             valid_contenido,
             menciones,
-            next_image_url
+            next_image_url,
+            next_image_width,
+            next_image_height
         )
     } catch (error) {
         if (uploaded_image_url) {

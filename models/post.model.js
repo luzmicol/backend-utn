@@ -15,6 +15,14 @@ const postSchema = new mongoose.Schema(
             type: String,
             default: ""
         },
+        imagen_width: {
+            type: Number,
+            default: null
+        },
+        imagen_height: {
+            type: Number,
+            default: null
+        },
         fk_id_usuario: {
             type: mongoose.Schema.Types.ObjectId,
             required: true,

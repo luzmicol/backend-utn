@@ -1,10 +1,20 @@
 import Post from "../models/post.model.js"
 
 class PostRepository {
-    async create(user_id, contenido, community_id = null, menciones = [], imagen_url = '') {
+    async create(
+        user_id,
+        contenido,
+        community_id = null,
+        menciones = [],
+        imagen_url = '',
+        imagen_width = null,
+        imagen_height = null
+    ) {
         const post_created = await Post.create({
             contenido: contenido,
             imagen_url: imagen_url,
+            imagen_width: imagen_width,
+            imagen_height: imagen_height,
             fk_id_usuario: user_id,
             fk_id_comunidad: community_id,
             menciones: menciones
@@ -80,13 +90,19 @@ class PostRepository {
             .populate('menciones.fk_id_usuario', 'nombre username avatar_url')
     }
 
-    async updateContentById(post_id, contenido, menciones = [], imagen_url) {
+    async updateContentById(post_id, contenido, menciones = [], imagen_url, imagen_width, imagen_height) {
         const update_fields = {
             contenido: contenido,
             menciones: menciones
         }
         if (imagen_url !== undefined) {
             update_fields.imagen_url = imagen_url
+        }
+        if (imagen_width !== undefined) {
+            update_fields.imagen_width = imagen_width
+        }
+        if (imagen_height !== undefined) {
+            update_fields.imagen_height = imagen_height
         }
 
         return await Post.findByIdAndUpdate(

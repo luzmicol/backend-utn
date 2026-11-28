@@ -35,10 +35,10 @@ async function validateAndOptimizeImage(buffer, { maxDimension = TARGET_MAX_DIME
                 withoutEnlargement: true
             })
 
-    let optimized = await basePipeline().webp({ quality: 80 }).toBuffer()
+    let optimized = await basePipeline().webp({ quality: 80 }).toBuffer({ resolveWithObject: true })
 
-    if (optimized.length > TARGET_SOFT_BYTES) {
-        optimized = await basePipeline().webp({ quality: 68 }).toBuffer()
+    if (optimized.data.length > TARGET_SOFT_BYTES) {
+        optimized = await basePipeline().webp({ quality: 68 }).toBuffer({ resolveWithObject: true })
     }
 
     return optimized
@@ -50,7 +50,8 @@ async function uploadImage(buffer, { folder = 'uploads', filenamePrefix = 'img',
         throw new ServerError('El almacenamiento de imagenes no esta configurado', 503)
     }
 
-    const optimizedBuffer = await validateAndOptimizeImage(buffer, { maxDimension })
+    const optimized = await validateAndOptimizeImage(buffer, { maxDimension })
+    const optimizedBuffer = optimized.data
     const safePrefix = String(filenamePrefix).replace(/[^a-zA-Z0-9_-]/g, '')
     const pathname = `${folder}/${safePrefix}-${Date.now()}.webp`
 
@@ -64,7 +65,9 @@ async function uploadImage(buffer, { folder = 'uploads', filenamePrefix = 'img',
 
         return {
             url: blob.url,
-            size: optimizedBuffer.length
+            size: optimizedBuffer.length,
+            width: optimized.info?.width ?? null,
+            height: optimized.info?.height ?? null
         }
     } catch (error) {
         console.error('[Storage] Error subiendo imagen a Vercel Blob:', error?.message || 'unknown')
