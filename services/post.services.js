@@ -15,6 +15,65 @@ import { resolveMentionsFromContent } from "../utils/mentions.util.js"
 const MAX_POST_LENGTH = 2000
 const POST_IMAGE_MAX_DIMENSION = 1200
 const MAX_POST_IMAGES = 5
+const ALLOWED_BLOB_HOST_SUFFIXES = [
+    '.public.blob.vercel-storage.com',
+    '.blob.vercel-storage.com'
+]
+
+function isOwnedPostBlobUrl(rawUrl, user_id) {
+    if (typeof rawUrl !== 'string' || !rawUrl.trim()) return false
+    let parsed
+    try {
+        parsed = new URL(rawUrl.trim())
+    } catch {
+        return false
+    }
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return false
+    const host = parsed.hostname.toLowerCase()
+    const validHost = ALLOWED_BLOB_HOST_SUFFIXES.some(
+        (suffix) => host.endsWith(suffix) && host.length > suffix.length
+    )
+    if (!validHost) return false
+
+    const safePrefix = String(user_id).replace(/[^a-zA-Z0-9_-]/g, '')
+    return parsed.pathname.startsWith(`/posts/${safePrefix}-`)
+}
+
+function validatePreUploadedImages(rawImages, user_id) {
+    if (!Array.isArray(rawImages) || rawImages.length === 0) return []
+    const seen = new Set()
+    const valid = []
+    for (const item of rawImages) {
+        const url = typeof item?.url === 'string' ? item.url.trim() : ''
+        if (!isOwnedPostBlobUrl(url, user_id)) {
+            throw new ServerError("Una de las imagenes enviadas no es valida o no pertenece a tu cuenta", 400)
+        }
+        if (seen.has(url)) continue
+        seen.add(url)
+        const width = Number.isInteger(item?.width) && item.width > 0 ? item.width : null
+        const height = Number.isInteger(item?.height) && item.height > 0 ? item.height : null
+        valid.push({ url, width, height })
+    }
+    return valid
+}
+
+async function uploadPostImage(user_id, file = null) {
+    if (!file || !file.buffer) {
+        throw new ServerError("El archivo de imagen es requerido", 400)
+    }
+
+    const uploaded = await storage_service.uploadImage(file.buffer, {
+        folder: "posts",
+        filenamePrefix: String(user_id),
+        maxDimension: POST_IMAGE_MAX_DIMENSION
+    })
+
+    return {
+        url: uploaded.url,
+        width: uploaded.width ?? null,
+        height: uploaded.height ?? null
+    }
+}
 
 function normalizeCurrentPostImages(post) {
     if (Array.isArray(post?.imagenes) && post.imagenes.length > 0) {
@@ -56,19 +115,20 @@ function validateOptionalContenido(contenido) {
     return trimmed
 }
 
-async function create(user_id, contenido, community_id, filesInput = null) {
+async function create(user_id, contenido, community_id, filesInput = null, { uploadedImages: preUploadedInput = [] } = {}) {
     const valid_contenido = validateOptionalContenido(contenido)
     const files = Array.isArray(filesInput)
         ? filesInput.filter((f) => f && f.buffer)
         : filesInput && filesInput.buffer
             ? [filesInput]
             : []
+    const preUploaded = validatePreUploadedImages(preUploadedInput, user_id)
 
-    if (files.length > MAX_POST_IMAGES) {
+    if (files.length + preUploaded.length > MAX_POST_IMAGES) {
         throw new ServerError(`Solo se permiten hasta ${MAX_POST_IMAGES} imagenes por publicacion`, 400)
     }
 
-    if (!valid_contenido && files.length === 0) {
+    if (!valid_contenido && files.length === 0 && preUploaded.length === 0) {
         throw new ServerError("Debes escribir un texto o adjuntar una imagen para publicar", 400)
     }
 
@@ -112,7 +172,8 @@ async function create(user_id, contenido, community_id, filesInput = null) {
             })
         }
 
-        const firstImage = uploadedImages[0] || null
+        const allImages = [...preUploaded, ...uploadedImages]
+        const firstImage = allImages[0] || null
         const menciones = await resolveMentionsFromContent(valid_contenido)
         const post_created = await post_repository.create(
             user_id,
@@ -122,7 +183,7 @@ async function create(user_id, contenido, community_id, filesInput = null) {
             firstImage ? firstImage.url : "",
             firstImage ? firstImage.width : null,
             firstImage ? firstImage.height : null,
-            uploadedImages
+            allImages
         )
 
         await notification_service.notifyMentions({
@@ -254,7 +315,7 @@ async function update(
     post_id,
     user_id,
     contenido,
-    { file = null, files = null, removeImage = false, keepImageUrls = undefined } = {}
+    { file = null, files = null, uploadedImages: preUploadedInput = [], removeImage = false, keepImageUrls = undefined } = {}
 ) {
     if (!mongoose.Types.ObjectId.isValid(post_id)) {
         throw new ServerError("Post id invalido", 400)
@@ -280,6 +341,7 @@ async function update(
         : file && file.buffer
             ? [file]
             : []
+    const preUploaded = validatePreUploadedImages(preUploadedInput, user_id)
 
     const currentImages = normalizeCurrentPostImages(post)
     const hasKeepSpec = Array.isArray(keepImageUrls)
@@ -298,7 +360,7 @@ async function update(
             }
         }
         shouldUpdateImages = true
-    } else if (newFiles.length > 0) {
+    } else if (newFiles.length > 0 || preUploaded.length > 0) {
         keptImages = []
         shouldUpdateImages = true
     } else if (removeImage && currentImages.length > 0) {
@@ -306,11 +368,11 @@ async function update(
         shouldUpdateImages = true
     }
 
-    if (keptImages.length + newFiles.length > MAX_POST_IMAGES) {
+    if (keptImages.length + newFiles.length + preUploaded.length > MAX_POST_IMAGES) {
         throw new ServerError(`Solo se permiten hasta ${MAX_POST_IMAGES} imagenes por publicacion`, 400)
     }
 
-    const willHaveImage = keptImages.length + newFiles.length > 0
+    const willHaveImage = keptImages.length + newFiles.length + preUploaded.length > 0
 
     if (!valid_contenido && !willHaveImage) {
         throw new ServerError("La publicacion debe tener texto o una imagen", 400)
@@ -333,7 +395,7 @@ async function update(
             })
         }
 
-        const nextImages = shouldUpdateImages ? [...keptImages, ...uploadedImages] : undefined
+        const nextImages = shouldUpdateImages ? [...keptImages, ...preUploaded, ...uploadedImages] : undefined
         const firstNext = Array.isArray(nextImages) ? (nextImages[0] || null) : undefined
 
         const menciones = await resolveMentionsFromContent(valid_contenido)
@@ -411,6 +473,7 @@ async function remove(post_id, user_id) {
 }
 
 const post_service = {
+    uploadPostImage,
     create,
     getAll,
     getById,

@@ -1,8 +1,9 @@
 import express from 'express'
 import authMiddleware from '../middlewares/auth.middleware.js'
-import { uploadOptionalPostImages } from '../middlewares/upload.middleware.js'
+import { uploadOptionalPostImages, uploadSingleImage } from '../middlewares/upload.middleware.js'
 import {
     create,
+    uploadImage,
     getAll,
     getById,
     updateById,
@@ -66,6 +67,7 @@ post_router.use(authMiddleware)
  *       '404':
  *         $ref: '#/components/responses/NotFound'
  */
+post_router.post('/upload-image', uploadSingleImage('imagen'), uploadImage)
 post_router.post('/', uploadOptionalPostImages({ maxFiles: 5, maxBytes: 5 * 1024 * 1024 }), create)
 
 /**

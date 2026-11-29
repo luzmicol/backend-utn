@@ -1,5 +1,18 @@
 import post_service from "../services/post.services.js"
 
+export async function uploadImage(request, response) {
+    const uploaded = await post_service.uploadPostImage(request.user.id, request.file || null)
+
+    return response.status(201).send({
+        ok: true,
+        status: 201,
+        message: "Imagen subida correctamente",
+        data: {
+            image: uploaded
+        }
+    })
+}
+
 export async function create(request, response) {
     const contenido = request.body?.contenido
     const community_id = request.body?.fk_id_comunidad ?? request.body?.community_id
@@ -8,12 +21,16 @@ export async function create(request, response) {
         : request.file
             ? [request.file]
             : []
+    const uploadedImages = Array.isArray(request.body?.uploaded_images)
+        ? request.body.uploaded_images
+        : []
 
     const post_created = await post_service.create(
         request.user.id,
         contenido,
         community_id,
-        files
+        files,
+        { uploadedImages }
     )
 
     return response.status(201).send({
@@ -92,12 +109,17 @@ export async function updateById(request, response) {
         }
     }
 
+    const uploadedImages = Array.isArray(request.body?.uploaded_images)
+        ? request.body.uploaded_images
+        : []
+
     const post_updated = await post_service.update(
         post_id,
         request.user.id,
         contenido,
         {
             files,
+            uploadedImages,
             removeImage,
             keepImageUrls
         }
