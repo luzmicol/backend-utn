@@ -23,6 +23,16 @@ const postSchema = new mongoose.Schema(
             type: Number,
             default: null
         },
+        imagenes: {
+            type: [
+                {
+                    url: { type: String, required: true },
+                    width: { type: Number, default: null },
+                    height: { type: Number, default: null }
+                }
+            ],
+            default: []
+        },
         fk_id_usuario: {
             type: mongoose.Schema.Types.ObjectId,
             required: true,

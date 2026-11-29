@@ -8,13 +8,15 @@ class PostRepository {
         menciones = [],
         imagen_url = '',
         imagen_width = null,
-        imagen_height = null
+        imagen_height = null,
+        imagenes = []
     ) {
         const post_created = await Post.create({
             contenido: contenido,
             imagen_url: imagen_url,
             imagen_width: imagen_width,
             imagen_height: imagen_height,
+            imagenes: imagenes,
             fk_id_usuario: user_id,
             fk_id_comunidad: community_id,
             menciones: menciones
@@ -90,7 +92,7 @@ class PostRepository {
             .populate('menciones.fk_id_usuario', 'nombre username avatar_url')
     }
 
-    async updateContentById(post_id, contenido, menciones = [], imagen_url, imagen_width, imagen_height) {
+    async updateContentById(post_id, contenido, menciones = [], imagen_url, imagen_width, imagen_height, imagenes) {
         const update_fields = {
             contenido: contenido,
             menciones: menciones
@@ -103,6 +105,9 @@ class PostRepository {
         }
         if (imagen_height !== undefined) {
             update_fields.imagen_height = imagen_height
+        }
+        if (imagenes !== undefined) {
+            update_fields.imagenes = imagenes
         }
 
         return await Post.findByIdAndUpdate(

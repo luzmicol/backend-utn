@@ -14,6 +14,29 @@ import { resolveMentionsFromContent } from "../utils/mentions.util.js"
 
 const MAX_POST_LENGTH = 2000
 const POST_IMAGE_MAX_DIMENSION = 1200
+const MAX_POST_IMAGES = 5
+
+function normalizeCurrentPostImages(post) {
+    if (Array.isArray(post?.imagenes) && post.imagenes.length > 0) {
+        return post.imagenes
+            .filter((img) => img && typeof img.url === 'string' && img.url)
+            .map((img) => ({
+                url: img.url,
+                width: img.width ?? null,
+                height: img.height ?? null
+            }))
+    }
+    if (post?.imagen_url) {
+        return [
+            {
+                url: post.imagen_url,
+                width: post.imagen_width ?? null,
+                height: post.imagen_height ?? null
+            }
+        ]
+    }
+    return []
+}
 
 function validateOptionalContenido(contenido) {
     if (contenido === undefined || contenido === null) {
@@ -33,11 +56,19 @@ function validateOptionalContenido(contenido) {
     return trimmed
 }
 
-async function create(user_id, contenido, community_id, file = null) {
+async function create(user_id, contenido, community_id, filesInput = null) {
     const valid_contenido = validateOptionalContenido(contenido)
-    const hasFile = Boolean(file && file.buffer)
+    const files = Array.isArray(filesInput)
+        ? filesInput.filter((f) => f && f.buffer)
+        : filesInput && filesInput.buffer
+            ? [filesInput]
+            : []
 
-    if (!valid_contenido && !hasFile) {
+    if (files.length > MAX_POST_IMAGES) {
+        throw new ServerError(`Solo se permiten hasta ${MAX_POST_IMAGES} imagenes por publicacion`, 400)
+    }
+
+    if (!valid_contenido && files.length === 0) {
         throw new ServerError("Debes escribir un texto o adjuntar una imagen para publicar", 400)
     }
 
@@ -66,30 +97,32 @@ async function create(user_id, contenido, community_id, file = null) {
         resolved_community_id = community._id
     }
 
-    let uploaded_image_url = ""
-    let uploaded_image_width = null
-    let uploaded_image_height = null
-    if (hasFile) {
-        const uploaded = await storage_service.uploadImage(file.buffer, {
-            folder: "posts",
-            filenamePrefix: String(user_id),
-            maxDimension: POST_IMAGE_MAX_DIMENSION
-        })
-        uploaded_image_url = uploaded.url
-        uploaded_image_width = uploaded.width ?? null
-        uploaded_image_height = uploaded.height ?? null
-    }
-
+    const uploadedImages = []
     try {
+        for (const file of files) {
+            const uploaded = await storage_service.uploadImage(file.buffer, {
+                folder: "posts",
+                filenamePrefix: String(user_id),
+                maxDimension: POST_IMAGE_MAX_DIMENSION
+            })
+            uploadedImages.push({
+                url: uploaded.url,
+                width: uploaded.width ?? null,
+                height: uploaded.height ?? null
+            })
+        }
+
+        const firstImage = uploadedImages[0] || null
         const menciones = await resolveMentionsFromContent(valid_contenido)
         const post_created = await post_repository.create(
             user_id,
             valid_contenido,
             resolved_community_id,
             menciones,
-            uploaded_image_url,
-            uploaded_image_width,
-            uploaded_image_height
+            firstImage ? firstImage.url : "",
+            firstImage ? firstImage.width : null,
+            firstImage ? firstImage.height : null,
+            uploadedImages
         )
 
         await notification_service.notifyMentions({
@@ -100,8 +133,10 @@ async function create(user_id, contenido, community_id, file = null) {
 
         return post_created
     } catch (error) {
-        if (uploaded_image_url) {
-            await storage_service.deleteImageByUrl(uploaded_image_url)
+        if (uploadedImages.length > 0) {
+            await Promise.allSettled(
+                uploadedImages.map((img) => storage_service.deleteImageByUrl(img.url))
+            )
         }
         throw error
     }
@@ -215,7 +250,12 @@ async function getById(post_id, requester_id = null) {
     }
 }
 
-async function update(post_id, user_id, contenido, { file = null, removeImage = false } = {}) {
+async function update(
+    post_id,
+    user_id,
+    contenido,
+    { file = null, files = null, removeImage = false, keepImageUrls = undefined } = {}
+) {
     if (!mongoose.Types.ObjectId.isValid(post_id)) {
         throw new ServerError("Post id invalido", 400)
     }
@@ -235,55 +275,96 @@ async function update(post_id, user_id, contenido, { file = null, removeImage = 
             ? validateOptionalContenido(contenido)
             : (post.contenido || "")
 
-    const hasNewFile = Boolean(file && file.buffer)
-    const previous_image_url = post.imagen_url || ""
-    const willHaveImage = hasNewFile || (Boolean(previous_image_url) && !removeImage)
+    const newFiles = Array.isArray(files)
+        ? files.filter((f) => f && f.buffer)
+        : file && file.buffer
+            ? [file]
+            : []
+
+    const currentImages = normalizeCurrentPostImages(post)
+    const hasKeepSpec = Array.isArray(keepImageUrls)
+
+    let keptImages = currentImages
+    let shouldUpdateImages = false
+
+    if (hasKeepSpec) {
+        const currentByUrl = new Map(currentImages.map((img) => [img.url, img]))
+        const seenUrls = new Set()
+        keptImages = []
+        for (const url of keepImageUrls) {
+            if (typeof url === 'string' && currentByUrl.has(url) && !seenUrls.has(url)) {
+                seenUrls.add(url)
+                keptImages.push(currentByUrl.get(url))
+            }
+        }
+        shouldUpdateImages = true
+    } else if (newFiles.length > 0) {
+        keptImages = []
+        shouldUpdateImages = true
+    } else if (removeImage && currentImages.length > 0) {
+        keptImages = []
+        shouldUpdateImages = true
+    }
+
+    if (keptImages.length + newFiles.length > MAX_POST_IMAGES) {
+        throw new ServerError(`Solo se permiten hasta ${MAX_POST_IMAGES} imagenes por publicacion`, 400)
+    }
+
+    const willHaveImage = keptImages.length + newFiles.length > 0
 
     if (!valid_contenido && !willHaveImage) {
         throw new ServerError("La publicacion debe tener texto o una imagen", 400)
     }
 
-    let uploaded_image_url = ""
-    let next_image_url = undefined
-    let next_image_width = undefined
-    let next_image_height = undefined
-
-    if (hasNewFile) {
-        const uploaded = await storage_service.uploadImage(file.buffer, {
-            folder: "posts",
-            filenamePrefix: String(user_id),
-            maxDimension: POST_IMAGE_MAX_DIMENSION
-        })
-        uploaded_image_url = uploaded.url
-        next_image_url = uploaded_image_url
-        next_image_width = uploaded.width ?? null
-        next_image_height = uploaded.height ?? null
-    } else if (removeImage && previous_image_url) {
-        next_image_url = ""
-        next_image_width = null
-        next_image_height = null
-    }
-
+    const uploadedImages = []
     let updated_post
+
     try {
+        for (const itemFile of newFiles) {
+            const uploaded = await storage_service.uploadImage(itemFile.buffer, {
+                folder: "posts",
+                filenamePrefix: String(user_id),
+                maxDimension: POST_IMAGE_MAX_DIMENSION
+            })
+            uploadedImages.push({
+                url: uploaded.url,
+                width: uploaded.width ?? null,
+                height: uploaded.height ?? null
+            })
+        }
+
+        const nextImages = shouldUpdateImages ? [...keptImages, ...uploadedImages] : undefined
+        const firstNext = Array.isArray(nextImages) ? (nextImages[0] || null) : undefined
+
         const menciones = await resolveMentionsFromContent(valid_contenido)
         updated_post = await post_repository.updateContentById(
             post_id,
             valid_contenido,
             menciones,
-            next_image_url,
-            next_image_width,
-            next_image_height
+            nextImages !== undefined ? (firstNext ? firstNext.url : "") : undefined,
+            nextImages !== undefined ? (firstNext ? firstNext.width : null) : undefined,
+            nextImages !== undefined ? (firstNext ? firstNext.height : null) : undefined,
+            nextImages
         )
     } catch (error) {
-        if (uploaded_image_url) {
-            await storage_service.deleteImageByUrl(uploaded_image_url)
+        if (uploadedImages.length > 0) {
+            await Promise.allSettled(
+                uploadedImages.map((img) => storage_service.deleteImageByUrl(img.url))
+            )
         }
         throw error
     }
 
-    if (previous_image_url && (uploaded_image_url || removeImage)) {
-        await storage_service.deleteImageByUrl(previous_image_url)
+    if (shouldUpdateImages && currentImages.length > 0) {
+        const keptUrlSet = new Set(keptImages.map((img) => img.url))
+        const removedUrls = currentImages
+            .map((img) => img.url)
+            .filter((url) => !keptUrlSet.has(url))
+        if (removedUrls.length > 0) {
+            await Promise.allSettled(
+                removedUrls.map((url) => storage_service.deleteImageByUrl(url))
+            )
+        }
     }
 
     return updated_post

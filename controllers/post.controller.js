@@ -3,12 +3,17 @@ import post_service from "../services/post.services.js"
 export async function create(request, response) {
     const contenido = request.body?.contenido
     const community_id = request.body?.fk_id_comunidad ?? request.body?.community_id
+    const files = Array.isArray(request.postImageFiles)
+        ? request.postImageFiles
+        : request.file
+            ? [request.file]
+            : []
 
     const post_created = await post_service.create(
         request.user.id,
         contenido,
         community_id,
-        request.file || null
+        files
     )
 
     return response.status(201).send({
@@ -67,14 +72,34 @@ export async function updateById(request, response) {
     const contenido = request.body?.contenido
     const removeImage =
         request.body?.remove_image === true || request.body?.remove_image === 'true'
+    const files = Array.isArray(request.postImageFiles)
+        ? request.postImageFiles
+        : request.file
+            ? [request.file]
+            : []
+
+    let keepImageUrls = undefined
+    if (request.body?.keep_image_urls !== undefined) {
+        if (Array.isArray(request.body.keep_image_urls)) {
+            keepImageUrls = request.body.keep_image_urls
+        } else if (typeof request.body.keep_image_urls === 'string') {
+            try {
+                const parsed = JSON.parse(request.body.keep_image_urls)
+                if (Array.isArray(parsed)) keepImageUrls = parsed
+            } catch {
+                keepImageUrls = []
+            }
+        }
+    }
 
     const post_updated = await post_service.update(
         post_id,
         request.user.id,
         contenido,
         {
-            file: request.file || null,
-            removeImage
+            files,
+            removeImage,
+            keepImageUrls
         }
     )
 
