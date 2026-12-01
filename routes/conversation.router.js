@@ -98,6 +98,40 @@ conversation_router.get('/unread-count', getUnreadCount)
  *         $ref: '#/components/responses/Unauthorized'
  */
 conversation_router.delete('/active', clearActiveConversation)
+
+/**
+ * @openapi
+ * /api/conversations/{conversation_id}/active:
+ *   put:
+ *     summary: Registra o renueva la presencia activa de la sesion en una conversacion (heartbeat)
+ *     tags: [Conversations]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: conversation_id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: false
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               session_id:
+ *                 type: string
+ *     responses:
+ *       '200':
+ *         description: Presencia en conversacion actualizada
+ *       '401':
+ *         $ref: '#/components/responses/Unauthorized'
+ *       '403':
+ *         description: No perteneces a esta conversacion
+ *       '404':
+ *         description: Conversacion no encontrada
+ */
 conversation_router.put('/:conversation_id/active', setActiveConversation)
 
 /**

@@ -412,6 +412,41 @@
       "name": "3. Publicaciones",
       "item": [
         {
+          "name": "Subir imagen individual de publicacion (carrusel)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_token}}"
+              }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "imagen",
+                  "type": "file",
+                  "src": ""
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/api/posts/upload-image",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "posts",
+                "upload-image"
+              ]
+            },
+            "description": "Sube y optimiza una imagen individual (JPG, PNG o WebP) en Vercel Blob y devuelve { url, width, height } para adjuntar hasta 5 imagenes en POST /api/posts o PUT /api/posts/:post_id."
+          },
+          "response": []
+        },
+        {
           "name": "Crear publicación (JSON)",
           "request": {
             "auth": {
@@ -2671,6 +2706,40 @@
               ]
             },
             "description": "Permite salir del grupo; si sale el owner transfiere propiedad al admin/miembro más antiguo o elimina el grupo si queda vacío."
+          },
+          "response": []
+        },
+        {
+          "name": "Registrar/renovar presencia activa en conversacion (heartbeat)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"postman-session-1\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/conversations/{{conversation_id}}/active",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "conversations",
+                "{{conversation_id}}",
+                "active"
+              ]
+            },
+            "description": "Registra o renueva la presencia activa por sesion en la conversacion para suprimir notificaciones redundantes mientras el usuario esta dentro del chat."
           },
           "response": []
         }

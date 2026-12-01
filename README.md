@@ -222,3 +222,17 @@ Conexión gestionada en `config/mongo.config.js` (compatible con Vercel Serverle
 - **Repositorio Backend (GitHub):** `https://github.com/luzmicol/backend-utn.git`
 - **Repositorio Frontend (GitHub):** `https://github.com/luzmicol/frontend-utn-back.git`
 - **Desarrollo local:** en `NODE_ENV=development` el correo de verificación utiliza el logo adjunto local (`cid:`) y en `production` utiliza la URL pública HTTPS del logo. Asegurarse de definir `URL_FRONTEND=http://localhost:5173` para evitar bloqueos de CORS en local.
+
+
+## Novedades de la versión final
+
+- **Carrusel de hasta 5 imágenes y carga individual:**
+  - `POST /api/posts/upload-image`: sube y optimiza con `sharp` una imagen individual (JPG, PNG o WebP) en Vercel Blob y devuelve `{ url, width, height }` reales.
+  - `POST /api/posts` y `PUT /api/posts/:post_id`: soportan `uploaded_images` (validando propiedad por usuario y dominio Vercel Blob), `keep_image_urls` y hasta 5 imágenes en `Post.imagenes[]`, manteniendo sincronizados `imagen_url`, `imagen_width` e `imagen_height` por compatibilidad con publicaciones históricas.
+- **Presencia activa por sesión en mensajería:**
+  - `PUT /api/conversations/:conversation_id/active` y `DELETE /api/conversations/active` gestionan sesiones independientes por dispositivo/pestaña (`X-Chat-Session-Id`) en `User.active_conversation_sessions`.
+- **Explorar → Para vos paginado:**
+  - `GET /api/explore/for-you` acepta `page` y `limit` (por defecto `15`, máximo `20`), excluye publicaciones propias y de usuarios seguidos y devuelve `{ posts, pagination }`.
+- **Script de backfill de dimensiones históricas:**
+  - `node scripts/backfill-post-image-dimensions.js --dry-run` (solo lectura) y `--apply` (escritura condicional segura).
+- **Documentación sincronizada:** Swagger OpenAPI documenta **57 paths / 78 operaciones** y la colección Postman v2.1 (`docs/LOOP.postman_collection.json`) cuenta con **82 requests**.

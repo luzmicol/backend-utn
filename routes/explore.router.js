@@ -44,14 +44,19 @@ explore_router.get('/trending', getTrending)
  *       - bearerAuth: []
  *     parameters:
  *       - in: query
+ *         name: page
+ *         schema:
+ *           type: integer
+ *           default: 1
+ *       - in: query
  *         name: limit
  *         schema:
  *           type: integer
- *           default: 5
- *           maximum: 15
+ *           default: 15
+ *           maximum: 20
  *     responses:
  *       '200':
- *         description: Recomendaciones obtenidas correctamente
+ *         description: Recomendaciones paginadas obtenidas correctamente (posts y pagination)
  *       '401':
  *         $ref: '#/components/responses/Unauthorized'
  */

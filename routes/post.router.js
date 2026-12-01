@@ -67,6 +67,35 @@ post_router.use(authMiddleware)
  *       '404':
  *         $ref: '#/components/responses/NotFound'
  */
+/**
+ * @openapi
+ * /api/posts/upload-image:
+ *   post:
+ *     summary: Sube y optimiza una imagen individual para adjuntar a una publicacion o carrusel
+ *     tags: [Posts]
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         multipart/form-data:
+ *           schema:
+ *             type: object
+ *             required: [imagen]
+ *             properties:
+ *               imagen:
+ *                 type: string
+ *                 format: binary
+ *     responses:
+ *       '201':
+ *         description: Imagen subida y optimizada correctamente (devuelve url, width y height)
+ *       '400':
+ *         $ref: '#/components/responses/BadRequest'
+ *       '401':
+ *         $ref: '#/components/responses/Unauthorized'
+ *       '502':
+ *         description: Error al almacenar la imagen en Vercel Blob
+ */
 post_router.post('/upload-image', uploadSingleImage('imagen'), uploadImage)
 post_router.post('/', uploadOptionalPostImages({ maxFiles: 5, maxBytes: 5 * 1024 * 1024 }), create)
 
