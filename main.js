@@ -1,6 +1,8 @@
+import http from 'http'
 import express from 'express'
 import helmet from 'helmet'
 import connectMongoDB from "./config/mongo.config.js";
+import { initSocketServer } from "./config/socket.config.js";
 import errorHandlerMiddleware from "./middlewares/error.middleware.js";
 import loggerMiddleware from "./middlewares/logger.middleware.js";
 import { ipBlacklistMiddleware, ipWhitelistMiddleware } from "./middlewares/ipAccess.middleware.js";
@@ -123,11 +125,14 @@ app.use('/api/reports', ensureDatabaseConnection, report_router)
 
 app.use(errorHandlerMiddleware)
 
-// En local se inicia el servidor HTTP; en Vercel (serverless) solo se exporta app
+const httpServer = http.createServer(app)
+initSocketServer(httpServer)
+
+// En local se inicia el servidor HTTP+WebSocket; en Vercel (Fluid Compute) se exporta httpServer
 if (!process.env.VERCEL) {
     connectMongoDB()
         .then(() => {
-            app.listen(
+            httpServer.listen(
                 PORT,
                 () => {
                     console.log(
@@ -142,4 +147,4 @@ if (!process.env.VERCEL) {
         })
 }
 
-export default app; // Importante para que Vercel pueda exportar la app correctamente
+export default httpServer; // Exporta http.Server para soportar Express + Socket.IO en Vercel Functions

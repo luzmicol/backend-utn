@@ -7,6 +7,7 @@ import follow_repository from "../repositories/follow.repository.js"
 import notification_service from "./notification.services.js"
 import storage_service from "./storage.services.js"
 import block_service from "./block.services.js"
+import { emitToConversation, emitToUser } from "../config/socket.config.js"
 import ServerError from "../utils/error.util.js"
 
 const MAX_MESSAGE_LENGTH = 2000
@@ -263,6 +264,19 @@ async function sendMessage(
         }
     }
 
+    const convIdStr = String(conversation._id)
+    emitToConversation(convIdStr, 'message:new', {
+        conversation_id: convIdStr,
+        message: message_created
+    })
+    for (const participant of conversation.participantes || []) {
+        const pid = String(participant._id || participant)
+        emitToUser(pid, 'conversation:updated', {
+            conversation_id: convIdStr,
+            sender_id: String(requester_id)
+        })
+    }
+
     return message_created
 }
 
@@ -308,6 +322,11 @@ async function deleteMessage(message_id, requester_id) {
         }
     })
 
+    emitToConversation(String(message.fk_id_conversacion), 'message:deleted', {
+        conversation_id: String(message.fk_id_conversacion),
+        message_id: String(message_id)
+    })
+
     return deleted
 }
 
@@ -338,6 +357,11 @@ async function markConversationAsRead(conversation_id, requester_id, { session_i
         getUnreadCount(requester_id),
         notification_service.getUnreadCount(requester_id)
     ])
+    emitToConversation(String(conversation_id), 'conversation:read', {
+        conversation_id: String(conversation_id),
+        user_id: String(requester_id)
+    })
+
     return { unread_count, notifications_unread_count }
 }
 
