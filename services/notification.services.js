@@ -1,5 +1,6 @@
 import mongoose from "mongoose"
 import notification_repository from "../repositories/notification.repository.js"
+import { emitToUser } from "../config/socket.config.js"
 import ServerError from "../utils/error.util.js"
 
 async function notify({
@@ -15,7 +16,7 @@ async function notify({
     if (String(recipient_id) === String(actor_id)) return null
 
     try {
-        return await notification_repository.create({
+        const created = await notification_repository.create({
             recipient_id,
             actor_id,
             tipo,
@@ -24,6 +25,13 @@ async function notify({
             conversation_id,
             message_id
         })
+        if (created) {
+            emitToUser(String(recipient_id), 'notification:new', {
+                notification_id: String(created._id),
+                tipo
+            })
+        }
+        return created
     } catch (error) {
         console.error('[Notification] Error creando notificacion:', error?.message || error)
         return null
