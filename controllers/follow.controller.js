@@ -28,8 +28,9 @@ export async function unfollowUser(request, response) {
 
 export async function getFollowers(request, response) {
     const { user_id } = request.params
+    const { page, limit } = request.query
 
-    const followers = await follow_service.getFollowers(user_id)
+    const followers = await follow_service.getFollowers(user_id, { page, limit })
 
     return response.status(200).send({
         ok: true,
@@ -43,8 +44,9 @@ export async function getFollowers(request, response) {
 
 export async function getFollowing(request, response) {
     const { user_id } = request.params
+    const { page, limit } = request.query
 
-    const following = await follow_service.getFollowing(user_id)
+    const following = await follow_service.getFollowing(user_id, { page, limit })
 
     return response.status(200).send({
         ok: true,

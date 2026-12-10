@@ -33,10 +33,17 @@ async function authMiddleware (request, response, next){
             throw new ServerError('Auth token is invalid!', 401)
         }
 
+        const tokenVersion = typeof payload.tv === 'number' ? payload.tv : 0
+        const currentVersion = typeof user.token_version === 'number' ? user.token_version : 0
+        if (tokenVersion !== currentVersion) {
+            throw new ServerError('Session has been revoked', 401)
+        }
+
         request.user = {
             id: String(user._id),
             name: user.nombre,
-            email: user.email
+            email: user.email,
+            rol: user.rol || 'user'
         }
 
         next()

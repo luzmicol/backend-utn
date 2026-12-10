@@ -203,6 +203,7 @@ class MessageRepository {
         return await Message.countDocuments({
             fk_id_conversacion: { $in: conversation_ids },
             activo: true,
+            tipo: { $ne: 'system' },
             fk_id_remitente: { $ne: user_id },
             leido_por: { $ne: user_id }
         })

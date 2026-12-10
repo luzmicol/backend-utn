@@ -8,6 +8,8 @@ import follow_repository from "../repositories/follow.repository.js"
 import community_repository from "../repositories/community.repository.js"
 import community_member_repository from "../repositories/communityMember.repository.js"
 import storage_service from "./storage.services.js"
+import block_service from "./block.services.js"
+import { invalidateTrendingCache } from "./explore.services.js"
 import notification_service from "./notification.services.js"
 import ServerError from "../utils/error.util.js"
 import { resolveMentionsFromContent } from "../utils/mentions.util.js"
@@ -254,23 +256,26 @@ async function getAll({
         throw new ServerError("Community id invalido", 400)
     }
 
+    if (user_id && requester_id && String(user_id) !== String(requester_id)) {
+        await block_service.assertNotBlocked(requester_id, user_id, "Publicaciones no disponibles", 404)
+    }
+
     let feed_author_ids = null
     let feed_community_ids = null
 
     if (!user_id && !community_id && requester_id) {
-        const [followingDocs, membershipDocs] = await Promise.all([
-            follow_repository.getFollowingByUserId(requester_id),
-            community_member_repository.getAllCommunitiesByUserId(requester_id)
+        const [followedIds, communityIds, blockedSet] = await Promise.all([
+            follow_repository.getFollowingIdsByUserId(requester_id),
+            community_member_repository.getCommunityIdsByUserId(requester_id),
+            block_service.getBlockedIdSet(requester_id)
         ])
 
-        const followedIds = followingDocs
-            .map((doc) => doc.fk_id_seguido?._id || doc.fk_id_seguido)
-            .filter(Boolean)
+        const allowedFollowedIds = blockedSet.size > 0
+            ? followedIds.filter((id) => !blockedSet.has(String(id)))
+            : followedIds
 
-        feed_author_ids = [requester_id, ...followedIds]
-        feed_community_ids = membershipDocs
-            .map((doc) => doc.fk_id_comunidad?._id || doc.fk_id_comunidad)
-            .filter(Boolean)
+        feed_author_ids = [requester_id, ...allowedFollowedIds]
+        feed_community_ids = communityIds
     }
 
     const { posts, pagination } = await post_repository.getAllActive({
@@ -298,6 +303,11 @@ async function getById(post_id, requester_id = null) {
 
     if (!post) {
         throw new ServerError("Publicacion no encontrada", 404)
+    }
+
+    if (requester_id) {
+        const authorId = post.fk_id_usuario?._id || post.fk_id_usuario
+        await block_service.assertNotBlocked(requester_id, authorId, "Publicacion no encontrada", 404)
     }
 
     const plain = typeof post.toObject === 'function' ? post.toObject() : { ...post }
@@ -419,16 +429,30 @@ async function update(
 
     if (shouldUpdateImages && currentImages.length > 0) {
         const keptUrlSet = new Set(keptImages.map((img) => img.url))
-        const removedUrls = currentImages
-            .map((img) => img.url)
-            .filter((url) => !keptUrlSet.has(url))
-        if (removedUrls.length > 0) {
-            await Promise.allSettled(
-                removedUrls.map((url) => storage_service.deleteImageByUrl(url))
+        const removedUrls = [
+            ...new Set(
+                currentImages
+                    .map((img) => img.url)
+                    .filter((url) => url && !keptUrlSet.has(url))
             )
+        ]
+        if (removedUrls.length > 0) {
+            const referencedUrls = await post_repository.getReferencedImageUrls(removedUrls, [post_id])
+            const urlsToDelete = removedUrls.filter((url) => !referencedUrls.has(url))
+            if (urlsToDelete.length > 0) {
+                const deleteResults = await Promise.allSettled(
+                    urlsToDelete.map((url) => storage_service.deleteImageByUrl(url))
+                )
+                deleteResults.forEach((result) => {
+                    if (result.status === 'rejected') {
+                        console.error('[PostService.update] Error eliminando imagen en Blob:', result.reason?.message || result.reason)
+                    }
+                })
+            }
         }
     }
 
+    invalidateTrendingCache()
     return updated_post
 }
 
@@ -448,6 +472,7 @@ async function remove(post_id, user_id) {
     }
 
     const post_deleted = await post_repository.softDeleteById(post_id)
+    invalidateTrendingCache()
 
     const cleanupTasks = [
         like_repository.deleteByPostId(post_id),
@@ -458,8 +483,20 @@ async function remove(post_id, user_id) {
         notification_service.deleteByPostId(post_id)
     ]
 
-    if (post.imagen_url) {
-        cleanupTasks.push(storage_service.deleteImageByUrl(post.imagen_url))
+    const candidateImageUrls = [
+        ...new Set([
+            post.imagen_url,
+            ...(Array.isArray(post.imagenes) ? post.imagenes.map((img) => img?.url) : [])
+        ].filter(Boolean))
+    ]
+
+    if (candidateImageUrls.length > 0) {
+        const referencedUrls = await post_repository.getReferencedImageUrls(candidateImageUrls, [post_id])
+        for (const url of candidateImageUrls) {
+            if (!referencedUrls.has(url)) {
+                cleanupTasks.push(storage_service.deleteImageByUrl(url))
+            }
+        }
     }
 
     const cleanupResults = await Promise.allSettled(cleanupTasks)

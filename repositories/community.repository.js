@@ -12,9 +12,17 @@ class CommunityRepository {
             .populate('fk_id_creador', 'nombre username avatar_url')
     }
 
-    async getAllActive() {
+    async getAllActive({ page = 1, limit = 50 } = {}) {
+        const parsedPage = Number.parseInt(page, 10)
+        const safePage = Number.isFinite(parsedPage) && parsedPage >= 1 ? parsedPage : 1
+        const parsedLimit = Number.parseInt(limit, 10)
+        const safeLimit = Number.isFinite(parsedLimit) && parsedLimit >= 1 ? Math.min(parsedLimit, 100) : 50
+        const skip = (safePage - 1) * safeLimit
+
         return await Community.find({ activa: true })
-            .sort({ fecha_creacion: -1 })
+            .sort({ fecha_creacion: -1, _id: -1 })
+            .skip(skip)
+            .limit(safeLimit)
             .populate('fk_id_creador', 'nombre username avatar_url')
     }
 

@@ -1,4 +1,5 @@
 import CommunityMember from "../models/communityMember.model.js"
+import Community from "../models/community.model.js"
 
 class CommunityMemberRepository {
     async create(user_id, community_id, role = 'user') {
@@ -39,6 +40,28 @@ class CommunityMemberRepository {
                     select: 'nombre avatar_url'
                 }
             })
+    }
+
+    async getCommunityIdsByUserId(user_id) {
+        const docs = await CommunityMember.find({
+            fk_id_usuario: user_id
+        })
+            .select('fk_id_comunidad')
+            .lean()
+
+        const candidateIds = docs.map((doc) => doc.fk_id_comunidad).filter(Boolean)
+        if (candidateIds.length === 0) {
+            return []
+        }
+
+        const activeCommunities = await Community.find({
+            _id: { $in: candidateIds },
+            activa: true
+        })
+            .select('_id')
+            .lean()
+
+        return activeCommunities.map((c) => c._id)
     }
 
     async countOwnersByCommunityId(community_id) {

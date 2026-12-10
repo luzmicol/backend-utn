@@ -37,11 +37,19 @@ class RepostRepository {
             .populate('fk_id_usuario', 'nombre username avatar_url')
     }
 
-    async getByUserId(user_id) {
+    async getByUserId(user_id, { page = 1, limit = 50 } = {}) {
+        const parsedPage = Number.parseInt(page, 10)
+        const safePage = Number.isFinite(parsedPage) && parsedPage >= 1 ? parsedPage : 1
+        const parsedLimit = Number.parseInt(limit, 10)
+        const safeLimit = Number.isFinite(parsedLimit) && parsedLimit >= 1 ? Math.min(parsedLimit, 100) : 50
+        const skip = (safePage - 1) * safeLimit
+
         return await Repost.find({
             fk_id_usuario: user_id
         })
-            .sort({ fecha_creacion: -1 })
+            .sort({ fecha_creacion: -1, _id: -1 })
+            .skip(skip)
+            .limit(safeLimit)
             .populate('fk_id_usuario', 'nombre username avatar_url')
             .populate({
                 path: 'fk_id_publicacion',

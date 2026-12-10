@@ -21,7 +21,8 @@ export async function create(request, response) {
 }
 
 export async function getAll(request, response) {
-    const communities = await community_service.getAll()
+    const { page, limit } = request.query
+    const communities = await community_service.getAll({ page, limit })
 
     return response.status(200).send({
         ok: true,

@@ -50,6 +50,12 @@ export function ipWhitelistMiddleware(request, _response, next) {
     const allowedIps = parseIpList(raw)
 
     if (allowedIps.length === 0) {
+        const nodeEnv = (process.env.NODE_ENV || ENVIRONMENT.NODE_ENV || '').trim().toLowerCase()
+        if (nodeEnv === 'production') {
+            return next(
+                new ServerError('Recurso restringido en produccion', 403, 'IP_WHITELIST_REQUIRED')
+            )
+        }
         return next()
     }
 

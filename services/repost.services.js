@@ -95,12 +95,12 @@ async function getPostRepostsInfo(post_id, user_id) {
     }
 }
 
-async function getUserReposts(target_user_id, requester_id = null) {
+async function getUserReposts(target_user_id, requester_id = null, { page, limit } = {}) {
     if (!mongoose.Types.ObjectId.isValid(target_user_id)) {
         throw new ServerError("User id invalido", 400)
     }
 
-    const reposts = await repost_repository.getByUserId(target_user_id)
+    const reposts = await repost_repository.getByUserId(target_user_id, { page, limit })
     const validReposts = reposts.filter(item => item.fk_id_publicacion)
 
     const postIds = validReposts.map(item => item.fk_id_publicacion._id)

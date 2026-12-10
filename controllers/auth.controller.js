@@ -112,3 +112,13 @@ export async function resetPassword(request, response) {
         message: message
     })
 }
+
+export async function logoutAll(request, response) {
+    const { message } = await auth_service.logoutAllSessions(request.user.id)
+
+    return response.status(200).send({
+        ok: true,
+        status: 200,
+        message: message
+    })
+}

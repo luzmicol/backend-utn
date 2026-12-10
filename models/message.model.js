@@ -90,7 +90,7 @@ const messageSchema = new mongoose.Schema(
     }
 )
 
-messageSchema.index({ fk_id_conversacion: 1, fecha_creacion: 1 })
+messageSchema.index({ fk_id_conversacion: 1, activo: 1, fecha_creacion: 1 })
 messageSchema.index({ fk_id_conversacion: 1, activo: 1, fk_id_remitente: 1 })
 
 export const MESSAGE_COLLECTION_NAME = 'Mensaje'

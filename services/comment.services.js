@@ -2,6 +2,7 @@ import mongoose from "mongoose"
 import comment_repository from "../repositories/comment.repository.js"
 import post_repository from "../repositories/post.repository.js"
 import notification_service from "./notification.services.js"
+import block_service from "./block.services.js"
 import ServerError from "../utils/error.util.js"
 import { resolveMentionsFromContent } from "../utils/mentions.util.js"
 
@@ -41,6 +42,8 @@ async function validateActivePost(post_id) {
 
 async function createComment(post_id, user_id, contenido) {
     const post = await validateActivePost(post_id)
+    const postAuthorId = post.fk_id_usuario?._id || post.fk_id_usuario
+    await block_service.assertNotBlocked(user_id, postAuthorId, "No puedes comentar en esta publicacion", 403)
     const valid_contenido = validateContenido(contenido)
     const menciones = await resolveMentionsFromContent(valid_contenido)
 
@@ -64,10 +67,10 @@ async function createComment(post_id, user_id, contenido) {
     return comment_created
 }
 
-async function getCommentsByPost(post_id) {
+async function getCommentsByPost(post_id, { page, limit } = {}) {
     await validateActivePost(post_id)
 
-    return await comment_repository.getActiveByPostId(post_id)
+    return await comment_repository.getActiveByPostId(post_id, { page, limit })
 }
 
 async function deleteComment(post_id, comment_id, user_id) {

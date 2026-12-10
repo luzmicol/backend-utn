@@ -1,12 +1,19 @@
 import express from 'express'
 import { rateLimit } from 'express-rate-limit'
+import authMiddleware from '../middlewares/auth.middleware.js'
+import {
+    authLoginLimiter,
+    authRegisterLimiter,
+    authRecoveryLimiter
+} from '../middlewares/rateLimit.middleware.js'
 import {
     login,
     register,
     verify,
     resend,
     forgotPassword,
-    resetPassword
+    resetPassword,
+    logoutAll
 } from '../controllers/auth.controller.js'
 
 const auth_router = express.Router()
@@ -177,7 +184,7 @@ const register_limiter = rateLimit({
  *       '503':
  *         $ref: '#/components/responses/ServiceUnavailable'
  */
-auth_router.post('/register', register_limiter, register)
+auth_router.post('/register', authRegisterLimiter, register_limiter, register)
 
 /**
  * @openapi
@@ -275,7 +282,7 @@ auth_router.post('/register', register_limiter, register)
  *       '503':
  *         $ref: '#/components/responses/ServiceUnavailable'
  */
-auth_router.post('/login', login_limiter, login)
+auth_router.post('/login', authLoginLimiter, login_limiter, login)
 
 /**
  * @openapi
@@ -359,7 +366,7 @@ auth_router.post('/login', login_limiter, login)
  *       '503':
  *         $ref: '#/components/responses/ServiceUnavailable'
  */
-auth_router.post('/verify', verify)
+auth_router.post('/verify', authRecoveryLimiter, verify)
 
 /**
  * @openapi
@@ -425,7 +432,7 @@ auth_router.post('/verify', verify)
  *       '503':
  *         $ref: '#/components/responses/ServiceUnavailable'
  */
-auth_router.get('/verify-email/:email/resend', resend_verification_limiter, resend)
+auth_router.get('/verify-email/:email/resend', authRecoveryLimiter, resend_verification_limiter, resend)
 // Solicitar recuperación de contraseña
 
 /**
@@ -476,7 +483,7 @@ auth_router.get('/verify-email/:email/resend', resend_verification_limiter, rese
  *       '503':
  *         $ref: '#/components/responses/ServiceUnavailable'
  */
-auth_router.post('/forgot-password', forgot_password_limiter, forgotPassword)
+auth_router.post('/forgot-password', authRecoveryLimiter, forgot_password_limiter, forgotPassword)
 
 /**
  * @openapi
@@ -540,6 +547,9 @@ auth_router.post('/forgot-password', forgot_password_limiter, forgotPassword)
  *         $ref: '#/components/responses/ServiceUnavailable'
  */
 // Cambiar contraseña usando el token recibido por email
-auth_router.post('/reset-password', resetPassword)
+auth_router.post('/reset-password', authRecoveryLimiter, resetPassword)
+
+// Cerrar todas las sesiones activas del usuario (incrementa token_version)
+auth_router.post('/logout-all', authMiddleware, logoutAll)
 
 export default auth_router

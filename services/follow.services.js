@@ -2,6 +2,7 @@ import mongoose from "mongoose"
 import follow_repository from "../repositories/follow.repository.js"
 import user_repository from "../repositories/user.repository.js"
 import notification_service from "./notification.services.js"
+import block_service from "./block.services.js"
 import ServerError from "../utils/error.util.js"
 
 async function validateActiveUser(user_id) {
@@ -24,6 +25,8 @@ async function followUser(follower_id, target_user_id) {
     if (String(follower_id) === String(target_user_id)) {
         throw new ServerError("No puedes seguirte a ti mismo", 400)
     }
+
+    await block_service.assertNotBlocked(follower_id, target_user_id, "No es posible seguir a este usuario", 403)
 
     const existing_follow = await follow_repository.getByFollowerAndFollowed(
         follower_id,
@@ -75,10 +78,10 @@ async function unfollowUser(follower_id, target_user_id) {
     }
 }
 
-async function getFollowers(target_user_id) {
+async function getFollowers(target_user_id, { page, limit } = {}) {
     await validateActiveUser(target_user_id)
 
-    const follows = await follow_repository.getFollowersByUserId(target_user_id)
+    const follows = await follow_repository.getFollowersByUserId(target_user_id, { page, limit })
 
     return follows
         .filter(item => item.fk_id_seguidor)
@@ -91,10 +94,10 @@ async function getFollowers(target_user_id) {
         }))
 }
 
-async function getFollowing(target_user_id) {
+async function getFollowing(target_user_id, { page, limit } = {}) {
     await validateActiveUser(target_user_id)
 
-    const follows = await follow_repository.getFollowingByUserId(target_user_id)
+    const follows = await follow_repository.getFollowingByUserId(target_user_id, { page, limit })
 
     return follows
         .filter(item => item.fk_id_seguido)

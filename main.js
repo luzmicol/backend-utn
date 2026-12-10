@@ -1,4 +1,5 @@
 import express from 'express'
+import helmet from 'helmet'
 import connectMongoDB from "./config/mongo.config.js";
 import errorHandlerMiddleware from "./middlewares/error.middleware.js";
 import loggerMiddleware from "./middlewares/logger.middleware.js";
@@ -12,6 +13,7 @@ import conversation_router from "./routes/conversation.router.js";
 import message_router from "./routes/message.router.js";
 import notification_router from "./routes/notification.router.js";
 import explore_router from "./routes/explore.router.js";
+import report_router from "./routes/report.router.js";
 import cors from 'cors'
 import corsOptions from "./config/cors.config.js";
 import ENVIRONMENT from "./config/environment.config.js";
@@ -28,6 +30,25 @@ const app = express()
 app.use(cors(corsOptions))
 
 app.set('trust proxy', 1)
+
+const isProduction = (process.env.NODE_ENV || ENVIRONMENT.NODE_ENV) === 'production'
+app.use(helmet({
+    // Permite que el frontend en otro origen consuma recursos/API y que Swagger UI cargue sus assets
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+    crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
+    contentSecurityPolicy: {
+        useDefaults: true,
+        directives: {
+            defaultSrc: ["'self'"],
+            imgSrc: ["'self'", 'data:', 'https:'],
+            scriptSrc: ["'self'", "'unsafe-inline'"],
+            styleSrc: ["'self'", "'unsafe-inline'"]
+        }
+    },
+    hsts: isProduction
+        ? { maxAge: 15552000, includeSubDomains: true }
+        : false
+}))
 
 app.use(loggerMiddleware)
 app.use(ipBlacklistMiddleware)
@@ -98,6 +119,7 @@ app.use('/api/conversations', ensureDatabaseConnection, conversation_router)
 app.use('/api/messages', ensureDatabaseConnection, message_router)
 app.use('/api/notifications', ensureDatabaseConnection, notification_router)
 app.use('/api/explore', ensureDatabaseConnection, explore_router)
+app.use('/api/reports', ensureDatabaseConnection, report_router)
 
 app.use(errorHandlerMiddleware)
 

@@ -19,8 +19,15 @@ import {
 } from '../controllers/follow.controller.js'
 import { getUserReposts } from '../controllers/repost.controller.js'
 import { getMyBookmarks } from '../controllers/bookmark.controller.js'
+import { blockUser, unblockUser, getBlockedUsers } from '../controllers/block.controller.js'
 import authMiddleware from '../middlewares/auth.middleware.js'
 import { uploadSingleImage } from '../middlewares/upload.middleware.js'
+import {
+    usernameAvailabilityLimiter,
+    searchExploreLimiter,
+    uploadLimiter,
+    interactionLimiter
+} from '../middlewares/rateLimit.middleware.js'
 
 const user_router = express.Router()
 
@@ -114,6 +121,7 @@ user_router.get(
  */
 user_router.get(
     '/username-availability',
+    usernameAvailabilityLimiter,
     checkUsernameAvailability
 )
 
@@ -147,6 +155,7 @@ user_router.get(
 user_router.get(
     '/search',
     authMiddleware,
+    searchExploreLimiter,
     searchUsers
 )
 
@@ -305,6 +314,7 @@ user_router.put(
 user_router.post(
     '/me/avatar',
     authMiddleware,
+    uploadLimiter,
     uploadSingleImage('avatar'),
     uploadMyAvatar
 )
@@ -561,6 +571,26 @@ user_router.get(
  *       '404':
  *         $ref: '#/components/responses/NotFound'
  */
+user_router.get(
+    '/me/blocked',
+    authMiddleware,
+    getBlockedUsers
+)
+
+user_router.post(
+    '/:user_id/block',
+    authMiddleware,
+    interactionLimiter,
+    blockUser
+)
+
+user_router.delete(
+    '/:user_id/block',
+    authMiddleware,
+    interactionLimiter,
+    unblockUser
+)
+
 user_router.get(
     '/:user_id/reposts',
     authMiddleware,

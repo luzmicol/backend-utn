@@ -132,7 +132,49 @@ class PostRepository {
         return await Post.find({
             fk_id_comunidad: community_id,
             activo: true
-        }).select('_id imagen_url')
+        })
+            .select('_id imagen_url imagenes.url')
+            .lean()
+    }
+
+    async getReferencedImageUrls(urls, excludePostIds = []) {
+        const uniqueUrls = [...new Set((urls || []).filter(Boolean))]
+        if (uniqueUrls.length === 0) {
+            return new Set()
+        }
+
+        const filter = {
+            activo: true,
+            $or: [
+                { imagen_url: { $in: uniqueUrls } },
+                { 'imagenes.url': { $in: uniqueUrls } }
+            ]
+        }
+
+        if (Array.isArray(excludePostIds) && excludePostIds.length > 0) {
+            filter._id = { $nin: excludePostIds }
+        }
+
+        const matchingPosts = await Post.find(filter)
+            .select('imagen_url imagenes.url')
+            .lean()
+
+        const referenced = new Set()
+        const urlSet = new Set(uniqueUrls)
+        for (const post of matchingPosts) {
+            if (post.imagen_url && urlSet.has(post.imagen_url)) {
+                referenced.add(post.imagen_url)
+            }
+            if (Array.isArray(post.imagenes)) {
+                for (const img of post.imagenes) {
+                    if (img?.url && urlSet.has(img.url)) {
+                        referenced.add(img.url)
+                    }
+                }
+            }
+        }
+
+        return referenced
     }
 
     async softDeleteByCommunityId(community_id) {

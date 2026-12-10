@@ -41,8 +41,9 @@ export async function getRepostsInfo(request, response) {
 
 export async function getUserReposts(request, response) {
     const { user_id } = request.params
+    const { page, limit } = request.query
 
-    const reposts = await repost_service.getUserReposts(user_id, request.user?.id || null)
+    const reposts = await repost_service.getUserReposts(user_id, request.user?.id || null, { page, limit })
 
     return response.status(200).send({
         ok: true,

@@ -1,6 +1,7 @@
 import express from 'express'
 import authMiddleware from '../middlewares/auth.middleware.js'
 import { uploadSingleImage } from '../middlewares/upload.middleware.js'
+import { writeContentLimiter, uploadLimiter } from '../middlewares/rateLimit.middleware.js'
 import {
     create,
     getAll,
@@ -51,7 +52,7 @@ community_router.use(authMiddleware)
  *       '401':
  *         $ref: '#/components/responses/Unauthorized'
  */
-community_router.post('/', create)
+community_router.post('/', writeContentLimiter, create)
 
 /**
  * @openapi
@@ -320,7 +321,7 @@ community_router.delete('/:community_id/members/me', leaveCommunity)
  *       '404':
  *         description: Comunidad no encontrada
  */
-community_router.patch('/:community_id/image', uploadSingleImage('imagen'), updateImage)
+community_router.patch('/:community_id/image', uploadLimiter, uploadSingleImage('imagen'), updateImage)
 community_router.delete('/:community_id/image', deleteImage)
 
 /**

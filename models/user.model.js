@@ -47,6 +47,15 @@ const userSchema = new mongoose.Schema(
             type: Boolean,
             default: true
         },
+        rol: {
+            type: String,
+            enum: ['user', 'moderator', 'admin'],
+            default: 'user'
+        },
+        token_version: {
+            type: Number,
+            default: 0
+        },
         email_verificado: {
             type: Boolean,
             default: false
@@ -89,6 +98,7 @@ const userSchema = new mongoose.Schema(
             transform: (_doc, ret) => {
                 delete ret.password
                 delete ret.password_reset_jti
+                delete ret.token_version
                 delete ret.active_conversation_id
                 delete ret.active_conversation_at
                 delete ret.active_conversation_sessions
@@ -100,6 +110,9 @@ const userSchema = new mongoose.Schema(
         }
     }
 )
+
+userSchema.index({ activo: 1, fecha_creacion: -1, _id: -1 })
+
 export const USER_COLLECTION_NAME = 'Usuario'
 const User = mongoose.model(USER_COLLECTION_NAME, userSchema)
 

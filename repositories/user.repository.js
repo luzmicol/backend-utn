@@ -63,13 +63,13 @@ class UserRepository {
     }
 
     async getOwnProfileById(user_id){
-        const result = await User.findOne({ _id: user_id, activo: true }).select('_id nombre username username_last_changed_at email avatar_url bio fecha_creacion activo email_verificado')
+        const result = await User.findOne({ _id: user_id, activo: true }).select('_id nombre username username_last_changed_at email avatar_url bio fecha_creacion activo rol email_verificado')
         return result
     }
 
     async getAuthStatusById(user_id){
         const result = await User.findById(user_id)
-            .select('_id nombre username email avatar_url activo')
+            .select('_id nombre username email avatar_url activo rol token_version')
             .lean()
         return result
     }
@@ -145,14 +145,19 @@ class UserRepository {
     }
 
     async getBySearchTerm(term){
-        await User.find({
+        const trimmed = typeof term === 'string' ? term.trim().slice(0, 80) : ''
+        if (!trimmed) return []
+        const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+        return await User.find({
             nombre: {
-                $regex: term,
-                $options: 'i' //Permite buscar de forma 'no case sensitive' (Sin diferenciar entre mayus y minus)
-            }, 
+                $regex: escaped,
+                $options: 'i'
+            },
             activo: true
         })
+        .select('_id nombre username avatar_url')
         .limit(5)
+        .lean()
     }
 
     async getById (user_id){
@@ -215,11 +220,96 @@ class UserRepository {
     async consumePasswordReset(user_id, reset_jti, password_hash) {
         const result = await User.findOneAndUpdate(
             { _id: user_id, password_reset_jti: reset_jti },
-            { password: password_hash, password_reset_jti: null },
+            {
+                $set: { password: password_hash, password_reset_jti: null },
+                $inc: { token_version: 1 }
+            },
             { returnDocument: 'after' }
         )
 
         return result
+    }
+
+    async incrementTokenVersion(user_id) {
+        return await User.findByIdAndUpdate(
+            user_id,
+            { $inc: { token_version: 1 } },
+            { returnDocument: 'after' }
+        ).select('_id token_version')
+    }
+
+    async updateRoleById(user_id, rol) {
+        return await User.findByIdAndUpdate(
+            user_id,
+            { $set: { rol }, $inc: { token_version: 1 } },
+            { returnDocument: 'after' }
+        ).select('_id nombre username email rol activo token_version')
+    }
+
+    async deactivateById(user_id) {
+        return await User.findByIdAndUpdate(
+            user_id,
+            { $set: { activo: false }, $inc: { token_version: 1 } },
+            { returnDocument: 'after' }
+        ).select('_id nombre username email rol activo fecha_creacion')
+    }
+
+    async reactivateById(user_id) {
+        return await User.findByIdAndUpdate(
+            user_id,
+            { $set: { activo: true } },
+            { returnDocument: 'after' }
+        ).select('_id nombre username email rol activo fecha_creacion')
+    }
+
+    async countActiveAdmins() {
+        return await User.countDocuments({ rol: 'admin', activo: true })
+    }
+
+    async getUserStats() {
+        const [active, deactivated] = await Promise.all([
+            User.countDocuments({ activo: true }),
+            User.countDocuments({ activo: false })
+        ])
+        return { active, deactivated, total: active + deactivated }
+    }
+
+    async getUsersForModeration({ q = '', rol = null, activo = null, page = 1, limit = 20 } = {}) {
+        const parsedPage = Number.parseInt(page, 10)
+        const safePage = Number.isFinite(parsedPage) && parsedPage >= 1 ? parsedPage : 1
+        const parsedLimit = Number.parseInt(limit, 10)
+        const safeLimit = Number.isFinite(parsedLimit) && parsedLimit >= 1 ? Math.min(parsedLimit, 50) : 20
+        const skip = (safePage - 1) * safeLimit
+
+        const filter = {}
+        if (rol) filter.rol = rol
+        if (activo === true || activo === false) filter.activo = activo
+        const trimmed = typeof q === 'string' ? q.trim().slice(0, 80) : ''
+        if (trimmed) {
+            const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+            const regex = new RegExp(escaped, 'i')
+            filter.$or = [{ nombre: regex }, { username: regex }, { email: regex }]
+        }
+
+        const [users, total] = await Promise.all([
+            User.find(filter)
+                .select('_id nombre username email avatar_url rol activo email_verificado fecha_creacion')
+                .sort({ fecha_creacion: -1, _id: -1 })
+                .skip(skip)
+                .limit(safeLimit)
+                .lean(),
+            User.countDocuments(filter)
+        ])
+
+        return {
+            users,
+            pagination: {
+                page: safePage,
+                limit: safeLimit,
+                total,
+                has_more: skip + users.length < total
+            }
+        }
     }
     async verifyEmailById(user_id){
         const result = await User.findByIdAndUpdate(user_id, {email_verificado: true})

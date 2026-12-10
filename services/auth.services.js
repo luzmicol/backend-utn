@@ -392,7 +392,8 @@ async function login(email, password) {
         {
             id: user._id,
             name: user.nombre,
-            email: user.email
+            email: user.email,
+            tv: typeof user.token_version === 'number' ? user.token_version : 0
         },
         ENVIRONMENT.JWT_SECRET_KEY,
         {
@@ -662,6 +663,21 @@ async function resetPassword(reset_token, password) {
     }
 }
 
+async function logoutAllSessions(user_id) {
+    if (!mongoose.Types.ObjectId.isValid(user_id)) {
+        throw new ServerError("User id invalido", 400)
+    }
+
+    const updated = await user_repository.incrementTokenVersion(user_id)
+    if (!updated) {
+        throw new ServerError("User not found", 404)
+    }
+
+    return {
+        message: "All active sessions have been revoked"
+    }
+}
+
 /*
 El service es un singleton con un método por endpoint.
 */
@@ -671,7 +687,8 @@ const auth_service = {
     verify,
     resend,
     forgotPassword,
-    resetPassword
+    resetPassword,
+    logoutAllSessions
 }
 
 export default auth_service

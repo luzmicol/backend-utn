@@ -2,6 +2,11 @@ import express from 'express'
 import authMiddleware from '../middlewares/auth.middleware.js'
 import { uploadOptionalPostImages, uploadSingleImage } from '../middlewares/upload.middleware.js'
 import {
+    writeContentLimiter,
+    interactionLimiter,
+    uploadLimiter
+} from '../middlewares/rateLimit.middleware.js'
+import {
     create,
     uploadImage,
     getAll,
@@ -96,8 +101,8 @@ post_router.use(authMiddleware)
  *       '502':
  *         description: Error al almacenar la imagen en Vercel Blob
  */
-post_router.post('/upload-image', uploadSingleImage('imagen'), uploadImage)
-post_router.post('/', uploadOptionalPostImages({ maxFiles: 5, maxBytes: 5 * 1024 * 1024 }), create)
+post_router.post('/upload-image', uploadLimiter, uploadSingleImage('imagen'), uploadImage)
+post_router.post('/', writeContentLimiter, uploadOptionalPostImages({ maxFiles: 5, maxBytes: 5 * 1024 * 1024 }), create)
 
 /**
  * @openapi
@@ -178,7 +183,7 @@ post_router.get('/:post_id', getById)
  *       '404':
  *         $ref: '#/components/responses/NotFound'
  */
-post_router.put('/:post_id', uploadOptionalPostImages({ maxFiles: 5, maxBytes: 5 * 1024 * 1024 }), updateById)
+post_router.put('/:post_id', writeContentLimiter, uploadOptionalPostImages({ maxFiles: 5, maxBytes: 5 * 1024 * 1024 }), updateById)
 
 /**
  * @openapi
@@ -232,7 +237,7 @@ post_router.delete('/:post_id', deleteById)
  *       '404':
  *         $ref: '#/components/responses/NotFound'
  */
-post_router.post('/:post_id/likes', likePost)
+post_router.post('/:post_id/likes', interactionLimiter, likePost)
 
 /**
  * @openapi
@@ -321,7 +326,7 @@ post_router.get('/:post_id/likes', getLikesInfo)
  *       '404':
  *         $ref: '#/components/responses/NotFound'
  */
-post_router.post('/:post_id/comments', createComment)
+post_router.post('/:post_id/comments', writeContentLimiter, createComment)
 
 /**
  * @openapi
@@ -448,7 +453,7 @@ post_router.delete('/:post_id/comments/:comment_id', deleteComment)
  *       '404':
  *         $ref: '#/components/responses/NotFound'
  */
-post_router.post('/:post_id/reposts', repostPost)
+post_router.post('/:post_id/reposts', interactionLimiter, repostPost)
 post_router.delete('/:post_id/reposts', unrepostPost)
 post_router.get('/:post_id/reposts', getRepostsInfo)
 
@@ -496,7 +501,7 @@ post_router.get('/:post_id/reposts', getRepostsInfo)
  *       '401':
  *         $ref: '#/components/responses/Unauthorized'
  */
-post_router.post('/:post_id/bookmarks', bookmarkPost)
+post_router.post('/:post_id/bookmarks', interactionLimiter, bookmarkPost)
 post_router.delete('/:post_id/bookmarks', unbookmarkPost)
 
 export default post_router

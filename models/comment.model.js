@@ -49,7 +49,7 @@ const commentSchema = new mongoose.Schema(
     }
 )
 
-commentSchema.index({ fk_id_publicacion: 1, fecha_creacion: 1 })
+commentSchema.index({ fk_id_publicacion: 1, activo: 1, fecha_creacion: 1, _id: 1 })
 
 export const COMMENT_COLLECTION_NAME = 'Comentario'
 const Comment = mongoose.model(COMMENT_COLLECTION_NAME, commentSchema)

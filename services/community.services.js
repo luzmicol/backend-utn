@@ -7,6 +7,7 @@ import comment_repository from "../repositories/comment.repository.js"
 import repost_repository from "../repositories/repost.repository.js"
 import notification_service from "./notification.services.js"
 import storage_service from "./storage.services.js"
+import { invalidateTrendingCache } from "./explore.services.js"
 import ServerError from "../utils/error.util.js"
 
 const MAX_NAME_LENGTH = 50
@@ -58,8 +59,8 @@ async function create(user_id, nombre, descripcion) {
     return community_created
 }
 
-async function getAll() {
-    const communities = await community_repository.getAllActive()
+async function getAll({ page, limit } = {}) {
+    const communities = await community_repository.getAllActive({ page, limit })
     if (communities.length === 0) return []
 
     const communityIds = communities.map((c) => c._id)
@@ -145,10 +146,18 @@ async function remove(community_id, user_id) {
 
     const active_posts = await post_repository.getActiveIdsAndImagesByCommunityId(community_id)
     const post_ids = active_posts.map((post) => post._id)
-    const image_urls = active_posts.map((post) => post.imagen_url).filter(Boolean)
+    const candidate_image_urls = [
+        ...new Set(
+            active_posts.flatMap((post) => [
+                post.imagen_url,
+                ...(Array.isArray(post.imagenes) ? post.imagenes.map((img) => img?.url) : [])
+            ]).filter(Boolean)
+        )
+    ]
 
     const community_deleted = await community_repository.softDeleteById(community_id)
     await post_repository.softDeleteByCommunityId(community_id)
+    invalidateTrendingCache()
 
     const cleanupTasks = [
         community_member_repository.deleteByCommunityId(community_id)
@@ -163,8 +172,13 @@ async function remove(community_id, user_id) {
         )
     }
 
-    for (const url of image_urls) {
-        cleanupTasks.push(storage_service.deleteImageByUrl(url))
+    if (candidate_image_urls.length > 0) {
+        const referencedUrls = await post_repository.getReferencedImageUrls(candidate_image_urls, post_ids)
+        for (const url of candidate_image_urls) {
+            if (!referencedUrls.has(url)) {
+                cleanupTasks.push(storage_service.deleteImageByUrl(url))
+            }
+        }
     }
 
     if (community.imagen_url) {

@@ -6,6 +6,7 @@ import user_repository from "../repositories/user.repository.js"
 import follow_repository from "../repositories/follow.repository.js"
 import notification_service from "./notification.services.js"
 import storage_service from "./storage.services.js"
+import block_service from "./block.services.js"
 import ServerError from "../utils/error.util.js"
 
 const MAX_MESSAGE_LENGTH = 2000
@@ -75,6 +76,8 @@ async function createOrGetConversation(requester_id, target_user_id) {
         throw new ServerError("Usuario no encontrado o inactivo", 404)
     }
 
+    await block_service.assertNotBlocked(requester_id, target_user_id, "No es posible iniciar una conversacion con este usuario", 403)
+
     const key = conversation_repository.buildParticipantsKey(requester_id, target_user_id)
     const existing = await conversation_repository.findByParticipantsKey(key)
 
@@ -122,16 +125,18 @@ async function getUserConversations(user_id) {
     })
 }
 
-async function getConversationMessages(conversation_id, requester_id, { page, limit, session_id = null } = {}) {
+async function getConversationMessages(conversation_id, requester_id, { page, limit } = {}) {
     const conversation = await getValidatedConversationForUser(conversation_id, requester_id)
-    const stale_cutoff = new Date(Date.now() - ACTIVE_CONVERSATION_TTL_MS * 2)
-    await Promise.all([
-        message_repository.markDeliveredForUser([conversation._id], requester_id),
-        user_repository.setActiveConversation(requester_id, conversation._id, {
-            session_id,
-            stale_cutoff
-        })
-    ])
+
+    if ((conversation.tipo || 'direct') === 'direct') {
+        const otherId = (conversation.participantes || [])
+            .map((p) => String(p._id || p))
+            .find((id) => id !== String(requester_id))
+        if (otherId) {
+            await block_service.assertNotBlocked(requester_id, otherId, "No es posible enviar mensajes en esta conversacion", 403)
+        }
+    }
+    await message_repository.markDeliveredForUser([conversation._id], requester_id)
 
     return await message_repository.getByConversationPaginated(conversation_id, { page, limit })
 }
@@ -143,6 +148,15 @@ async function sendMessage(
     { shared_post_id = null, reply_to_message_id = null, forwarded = false, session_id = null } = {}
 ) {
     const conversation = await getValidatedConversationForUser(conversation_id, requester_id)
+
+    if ((conversation.tipo || 'direct') === 'direct') {
+        const otherId = (conversation.participantes || [])
+            .map((p) => String(p._id || p))
+            .find((id) => id !== String(requester_id))
+        if (otherId) {
+            await block_service.assertNotBlocked(requester_id, otherId, "No es posible enviar mensajes en esta conversacion", 403)
+        }
+    }
 
     if (conversation.estado === 'pending') {
         const isSender = String(conversation.solicitada_por) === String(requester_id)
@@ -301,8 +315,12 @@ async function getUnreadCount(user_id) {
     const conversation_ids = await conversation_repository.getIdsByUserId(user_id)
     if (conversation_ids.length === 0) return 0
 
-    await message_repository.markDeliveredForUser(conversation_ids, user_id)
-    return await message_repository.countUnreadByConversationIds(conversation_ids, user_id)
+    const unreadCount = await message_repository.countUnreadByConversationIds(conversation_ids, user_id)
+    if (unreadCount > 0) {
+        await message_repository.markDeliveredForUser(conversation_ids, user_id)
+    }
+
+    return unreadCount
 }
 
 async function markConversationAsRead(conversation_id, requester_id, { session_id = null } = {}) {
@@ -325,6 +343,15 @@ async function markConversationAsRead(conversation_id, requester_id, { session_i
 
 async function setActiveConversation(conversation_id, requester_id, { session_id = null } = {}) {
     const conversation = await getValidatedConversationForUser(conversation_id, requester_id)
+
+    if ((conversation.tipo || 'direct') === 'direct') {
+        const otherId = (conversation.participantes || [])
+            .map((p) => String(p._id || p))
+            .find((id) => id !== String(requester_id))
+        if (otherId) {
+            await block_service.assertNotBlocked(requester_id, otherId, "No es posible enviar mensajes en esta conversacion", 403)
+        }
+    }
     const stale_cutoff = new Date(Date.now() - ACTIVE_CONVERSATION_TTL_MS * 2)
     await user_repository.setActiveConversation(requester_id, conversation._id, {
         session_id,
@@ -346,6 +373,15 @@ async function clearActiveConversation(user_id, { session_id = null, conversatio
 async function acceptRequest(conversation_id, requester_id) {
     const conversation = await getValidatedConversationForUser(conversation_id, requester_id)
 
+    if ((conversation.tipo || 'direct') === 'direct') {
+        const otherId = (conversation.participantes || [])
+            .map((p) => String(p._id || p))
+            .find((id) => id !== String(requester_id))
+        if (otherId) {
+            await block_service.assertNotBlocked(requester_id, otherId, "No es posible enviar mensajes en esta conversacion", 403)
+        }
+    }
+
     if (conversation.estado !== 'pending') {
         return conversation
     }
@@ -359,6 +395,15 @@ async function acceptRequest(conversation_id, requester_id) {
 
 async function deleteRequest(conversation_id, requester_id) {
     const conversation = await getValidatedConversationForUser(conversation_id, requester_id)
+
+    if ((conversation.tipo || 'direct') === 'direct') {
+        const otherId = (conversation.participantes || [])
+            .map((p) => String(p._id || p))
+            .find((id) => id !== String(requester_id))
+        if (otherId) {
+            await block_service.assertNotBlocked(requester_id, otherId, "No es posible enviar mensajes en esta conversacion", 403)
+        }
+    }
 
     if (conversation.estado !== 'pending') {
         throw new ServerError("Esta conversacion no es una solicitud pendiente", 400)
@@ -491,7 +536,11 @@ async function createGroup(creator_id, { nombre, participant_ids, file = null } 
 }
 
 async function updateGroupInfo(conversation_id, requester_id, { nombre, file = null, removeImage = false } = {}) {
-    const { conversation } = await getValidatedGroupForUser(conversation_id, requester_id)
+    const { conversation, requesterMember } = await getValidatedGroupForUser(conversation_id, requester_id)
+
+    if (!requesterMember || (requesterMember.rol !== 'owner' && requesterMember.rol !== 'admin')) {
+        throw new ServerError("Solo administradores o el creador pueden modificar la informacion del grupo", 403)
+    }
 
     const update_data = { ultima_actualizacion: new Date() }
     if (nombre !== undefined) {

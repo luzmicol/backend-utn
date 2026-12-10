@@ -36,12 +36,11 @@ export async function getAll(request, response) {
 export async function getMessages(request, response) {
     const { conversation_id } = request.params
     const { page, limit } = request.query
-    const session_id = request.headers['x-chat-session-id'] || null
 
     const result = await conversation_service.getConversationMessages(
         conversation_id,
         request.user.id,
-        { page, limit, session_id }
+        { page, limit }
     )
 
     return response.status(200).send({

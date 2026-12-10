@@ -21,6 +21,64 @@ function shouldLog (url){
     return url.startsWith('/api/') && !url.startsWith('/api/docs')
 }
 
+const POLLING_ENDPOINTS = new Set([
+    '/api/conversations/unread-count',
+    '/api/notifications/unread-count',
+    '/api/conversations/active',
+    '/api/conversations/:conversation_id/active'
+])
+
+const SLOW_REQUEST_THRESHOLD_MS = 1000
+
+function normalizeEndpoint (endpoint){
+    if(!endpoint || endpoint === '/'){
+        return endpoint
+    }
+    return endpoint.replace(/\/+$/, '')
+}
+
+function getQueryLogDbConfig (){
+    const rawEnabled = String(process.env.QUERY_LOG_DB_ENABLED ?? 'true').trim().toLowerCase()
+    const enabled = rawEnabled !== 'false' && rawEnabled !== '0'
+    const parsedRate = Number.parseFloat(process.env.QUERY_LOG_SAMPLE_RATE ?? '0.1')
+    const sampleRate = Number.isFinite(parsedRate) ? Math.min(1, Math.max(0, parsedRate)) : 0.1
+    return { enabled, sampleRate }
+}
+
+function shouldPersistToMongo (log){
+    const { enabled, sampleRate } = getQueryLogDbConfig()
+    if(!enabled){
+        return false
+    }
+
+    // Siempre persistir errores y requests lentos para conservar observabilidad util
+    if(log.status_respuesta >= 400 || log.duracion_ms >= SLOW_REQUEST_THRESHOLD_MS){
+        return true
+    }
+
+    const normalizedEndpoint = normalizeEndpoint(log.endpoint)
+
+    // Excluir rutas de polling/heartbeat de alto volumen cuando responden rapido y OK
+    if(POLLING_ENDPOINTS.has(normalizedEndpoint)){
+        return false
+    }
+
+    if(
+        log.metodo === 'GET' &&
+        (normalizedEndpoint === '/api/conversations' || normalizedEndpoint === '/api/conversations/:conversation_id/messages')
+    ){
+        return false
+    }
+
+    // Persistir mutaciones de negocio (POST/PUT/PATCH/DELETE)
+    if(log.metodo !== 'GET' && log.metodo !== 'HEAD' && log.metodo !== 'OPTIONS'){
+        return true
+    }
+
+    // Muestreo configurable para lecturas GET exitosas y rapidas
+    return sampleRate >= 1 || Math.random() < sampleRate
+}
+
 /*
 Reconstruye el patron de la ruta consultada (ej: /api/users/:user_id).
 Express restaura req.baseUrl a '' al desenrollar el router, antes de que dispare el
@@ -82,10 +140,12 @@ function loggerMiddleware (request, response, next){
             //Log en consola: una linea JSON por consulta
             console.log('[QueryLog]', JSON.stringify(log))
 
-            //Persistencia en MongoDB sin bloquear ni frenar la respuesta
-            QueryLog.create(log).catch(error => {
-                console.error('[QueryLog] No se pudo guardar el log en MongoDB:', error.message)
-            })
+            //Persistencia selectiva en MongoDB sin bloquear ni frenar la respuesta
+            if(shouldPersistToMongo(log)){
+                QueryLog.create(log).catch(error => {
+                    console.error('[QueryLog] No se pudo guardar el log en MongoDB:', error.message)
+                })
+            }
         }
         catch(error){
             console.error('[QueryLog] Error registrando la consulta:', error)

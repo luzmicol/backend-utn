@@ -1,5 +1,6 @@
 import explore_repository from "../repositories/explore.repository.js"
 import follow_repository from "../repositories/follow.repository.js"
+import redisClient from "../config/redis.config.js"
 
 const TRENDING_WINDOW_DAYS = 7
 const TRENDING_WINDOW_MS = TRENDING_WINDOW_DAYS * 24 * 60 * 60 * 1000
@@ -9,6 +10,67 @@ const DEFAULT_FOR_YOU_LIMIT = 15
 const MAX_FOR_YOU_LIMIT = 20
 const TRENDING_GRAVITY = 1.2
 const TRENDING_AGE_OFFSET_HOURS = 2
+const TRENDING_CACHE_TTL_MS = 60 * 1000
+const TRENDING_CACHE_TTL_SECONDS = 60
+const TRENDING_CACHE_MAX_ENTRIES = 50
+const TRENDING_VERSION_KEY = 'loop:explore:trending:ver'
+
+const trendingCache = new Map()
+
+function getCachedTrending(cacheKey) {
+    const entry = trendingCache.get(cacheKey)
+    if (!entry) {
+        return null
+    }
+
+    if (Date.now() >= entry.expiresAt) {
+        trendingCache.delete(cacheKey)
+        return null
+    }
+
+    // Refrescar recencia (LRU) para no expulsar claves calientes como 1:15
+    trendingCache.delete(cacheKey)
+    trendingCache.set(cacheKey, entry)
+    return entry.value
+}
+
+function setCachedTrending(cacheKey, value) {
+    const now = Date.now()
+    if (trendingCache.size >= TRENDING_CACHE_MAX_ENTRIES && !trendingCache.has(cacheKey)) {
+        for (const [key, entry] of trendingCache.entries()) {
+            if (now >= entry.expiresAt) {
+                trendingCache.delete(key)
+            }
+        }
+    }
+
+    if (trendingCache.size >= TRENDING_CACHE_MAX_ENTRIES && !trendingCache.has(cacheKey)) {
+        const lruKey = trendingCache.keys().next().value
+        if (lruKey !== undefined) {
+            trendingCache.delete(lruKey)
+        }
+    }
+
+    trendingCache.delete(cacheKey)
+    trendingCache.set(cacheKey, {
+        value,
+        expiresAt: now + TRENDING_CACHE_TTL_MS
+    })
+}
+
+export function invalidateTrendingCache() {
+    trendingCache.clear()
+    if (redisClient.isAvailable()) {
+        redisClient.incr(TRENDING_VERSION_KEY).catch(() => {})
+    }
+}
+
+async function getTrendingCacheVersion() {
+    if (!redisClient.isAvailable()) return null
+    const res = await redisClient.get(TRENDING_VERSION_KEY)
+    if (!res.ok) return null
+    return res.value ? String(res.value) : '1'
+}
 
 export function computeTrendingScore({
     likes = 0,
@@ -34,10 +96,30 @@ async function getTrendingPosts({ page = 1, limit = DEFAULT_TRENDING_LIMIT } = {
         ? Math.min(parsedLimit, MAX_TRENDING_LIMIT)
         : DEFAULT_TRENDING_LIMIT
 
+    const cacheKey = `${safePage}:${safeLimit}`
+    const redisVersion = await getTrendingCacheVersion()
+    const redisKey = redisVersion ? `loop:explore:trending:v${redisVersion}:${cacheKey}` : null
+
+    if (redisKey) {
+        const redisRes = await redisClient.get(redisKey)
+        if (redisRes.ok && redisRes.value) {
+            try {
+                return JSON.parse(redisRes.value)
+            } catch {
+                // Si el payload estuviera corrupto, recomputar
+            }
+        }
+    } else {
+        const cached = getCachedTrending(cacheKey)
+        if (cached) {
+            return cached
+        }
+    }
+
     const now_date = new Date()
     const since_date = new Date(now_date.getTime() - TRENDING_WINDOW_MS)
 
-    return await explore_repository.getTrendingPosts({
+    const result = await explore_repository.getTrendingPosts({
         since_date,
         now_date,
         page: safePage,
@@ -45,6 +127,13 @@ async function getTrendingPosts({ page = 1, limit = DEFAULT_TRENDING_LIMIT } = {
         gravity: TRENDING_GRAVITY,
         age_offset_hours: TRENDING_AGE_OFFSET_HOURS
     })
+
+    if (redisKey) {
+        await redisClient.set(redisKey, result, TRENDING_CACHE_TTL_SECONDS)
+    } else {
+        setCachedTrending(cacheKey, result)
+    }
+    return result
 }
 
 async function getForYouPosts(requester_id, { page = 1, limit = DEFAULT_FOR_YOU_LIMIT } = {}) {
@@ -56,10 +145,7 @@ async function getForYouPosts(requester_id, { page = 1, limit = DEFAULT_FOR_YOU_
         ? Math.min(parsedLimit, MAX_FOR_YOU_LIMIT)
         : DEFAULT_FOR_YOU_LIMIT
 
-    const followingDocs = await follow_repository.getFollowingByUserId(requester_id)
-    const followed_user_ids = followingDocs
-        .map((doc) => doc.fk_id_seguido?._id || doc.fk_id_seguido)
-        .filter(Boolean)
+    const followed_user_ids = await follow_repository.getFollowingIdsByUserId(requester_id)
 
     return await explore_repository.getForYouPosts({
         exclude_user_id: requester_id,
@@ -72,7 +158,8 @@ async function getForYouPosts(requester_id, { page = 1, limit = DEFAULT_FOR_YOU_
 const explore_service = {
     getTrendingPosts,
     getForYouPosts,
-    computeTrendingScore
+    computeTrendingScore,
+    invalidateTrendingCache
 }
 
 export default explore_service
