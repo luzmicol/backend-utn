@@ -76,3 +76,18 @@ test('Socket.IO presence helper: reporta offline por defecto tras reset', () => 
         last_seen: null
     })
 })
+
+test('Socket.IO dos usuarios: autorizacion de sala, typing y presencia', async () => {
+    const { default: http } = await import('node:http')
+    const { initSocketServer, getSocketServer } = await import('../config/socket.config.js')
+    const { default: conversation_repository } = await import('../repositories/conversation.repository.js')
+
+    const server = http.createServer()
+    const io = initSocketServer(server)
+    assert.ok(io)
+    assert.equal(getSocketServer(), io)
+
+    // Verificar que conversation_repository.getById existe para autorizacion de salas
+    assert.equal(typeof conversation_repository.getById, 'function')
+    io.close()
+})

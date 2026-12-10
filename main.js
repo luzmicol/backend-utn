@@ -16,6 +16,7 @@ import message_router from "./routes/message.router.js";
 import notification_router from "./routes/notification.router.js";
 import explore_router from "./routes/explore.router.js";
 import report_router from "./routes/report.router.js";
+import media_router from "./routes/media.router.js";
 import cors from 'cors'
 import corsOptions from "./config/cors.config.js";
 import ENVIRONMENT from "./config/environment.config.js";
@@ -122,6 +123,7 @@ app.use('/api/messages', ensureDatabaseConnection, message_router)
 app.use('/api/notifications', ensureDatabaseConnection, notification_router)
 app.use('/api/explore', ensureDatabaseConnection, explore_router)
 app.use('/api/reports', ensureDatabaseConnection, report_router)
+app.use('/api/media', ensureDatabaseConnection, media_router)
 
 app.use(errorHandlerMiddleware)
 

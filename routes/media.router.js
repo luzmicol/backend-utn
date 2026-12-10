@@ -1,0 +1,23 @@
+import express from 'express'
+import authMiddleware from '../middlewares/auth.middleware.js'
+import { uploadLimiter } from '../middlewares/rateLimit.middleware.js'
+import {
+    createUploadIntent,
+    confirmUploadIntent,
+    getUploadIntentStatus
+} from '../controllers/media.controller.js'
+
+const media_router = express.Router()
+
+media_router.use(authMiddleware)
+
+// Solicitar autorizacion de carga directa (Vercel Blob para image/gif, Cloudflare Stream para video)
+media_router.post('/intents', uploadLimiter, createUploadIntent)
+
+// Confirmar carga contra el proveedor y registrar metadatos verificados
+media_router.post('/intents/:upload_id/confirm', uploadLimiter, confirmUploadIntent)
+
+// Consultar estado de procesamiento de una carga propia
+media_router.get('/intents/:upload_id', getUploadIntentStatus)
+
+export default media_router

@@ -33,6 +33,40 @@ const postSchema = new mongoose.Schema(
             ],
             default: []
         },
+        media: {
+            type: [
+                {
+                    type: {
+                        type: String,
+                        enum: ['image', 'gif', 'video'],
+                        required: true
+                    },
+                    mime_type: { type: String, default: '' },
+                    url: { type: String, required: true },
+                    poster_url: { type: String, default: '' },
+                    playback_hls_url: { type: String, default: '' },
+                    width: { type: Number, default: null },
+                    height: { type: Number, default: null },
+                    aspect_ratio: { type: Number, default: null },
+                    duration: { type: Number, default: null },
+                    size_bytes: { type: Number, default: null },
+                    status: {
+                        type: String,
+                        enum: ['ready', 'processing', 'failed'],
+                        default: 'ready'
+                    },
+                    order: { type: Number, default: 0 },
+                    provider: {
+                        type: String,
+                        enum: ['vercel_blob', 'cloudflare_stream'],
+                        default: 'vercel_blob'
+                    },
+                    provider_asset_id: { type: String, default: '' },
+                    upload_id: { type: String, default: '' }
+                }
+            ],
+            default: []
+        },
         fk_id_usuario: {
             type: mongoose.Schema.Types.ObjectId,
             required: true,

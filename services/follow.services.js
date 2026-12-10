@@ -113,13 +113,18 @@ async function getFollowing(target_user_id, { page, limit } = {}) {
 async function getFollowStatus(follower_id, target_user_id) {
     await validateActiveUser(target_user_id)
 
-    const existing_follow = await follow_repository.getByFollowerAndFollowed(
-        follower_id,
-        target_user_id
-    )
+    const [existing_follow, reverse_follow] = await Promise.all([
+        follow_repository.getByFollowerAndFollowed(follower_id, target_user_id),
+        follow_repository.getByFollowerAndFollowed(target_user_id, follower_id)
+    ])
+
+    const is_following = Boolean(existing_follow)
+    const follows_me = Boolean(reverse_follow)
 
     return {
-        is_following: Boolean(existing_follow)
+        is_following,
+        follows_me,
+        is_mutual: is_following && follows_me
     }
 }
 
