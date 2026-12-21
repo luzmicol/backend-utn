@@ -1,11 +1,14 @@
 import media_service from '../services/media/media.services.js'
 
 export async function createUploadIntent(request, response) {
-    const { media_type, mime_type, size_bytes } = request.body || {}
+    const { media_type, mime_type, size_bytes, trim_start, trim_end, mute } = request.body || {}
     const result = await media_service.createUploadIntent(request.user.id, {
         media_type,
         mime_type,
-        size_bytes
+        size_bytes,
+        trim_start,
+        trim_end,
+        mute
     })
 
     return response.status(201).send({

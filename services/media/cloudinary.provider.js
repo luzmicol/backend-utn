@@ -44,7 +44,7 @@ export class CloudinaryProvider extends MediaProvider {
         return `Basic ${Buffer.from(`${apiKey}:${apiSecret}`).toString('base64')}`
     }
 
-    async createUploadAuthorization({ upload_id, user_id, max_size_bytes, expires_at }) {
+    async createUploadAuthorization({ upload_id, user_id, max_size_bytes, expires_at, trim_start, trim_end, mute }) {
         if (!this.isConfigured()) {
             throw new ServerError('Cloudinary no esta configurado en el servidor', 503)
         }
@@ -56,11 +56,28 @@ export class CloudinaryProvider extends MediaProvider {
         const public_id = `vid_${upload_id}`
         const context = `loop_upload_id=${upload_id}|loop_user_id=${String(user_id)}`
 
+        const transformParts = []
+        const startNum = Number(trim_start)
+        const endNum = Number(trim_end)
+        if (Number.isFinite(startNum) && startNum > 0) {
+            transformParts.push(`so_${Number(startNum.toFixed(2))}`)
+        }
+        if (Number.isFinite(endNum) && endNum > 0 && (!Number.isFinite(startNum) || endNum > startNum)) {
+            transformParts.push(`eo_${Number(endNum.toFixed(2))}`)
+        }
+        if (mute === true) {
+            transformParts.push('ac_none')
+        }
+        const transformation = transformParts.length > 0 ? transformParts.join(',') : ''
+
         const signableParams = {
             context,
             folder,
             public_id,
             timestamp
+        }
+        if (transformation) {
+            signableParams.transformation = transformation
         }
 
         const signature = generateCloudinarySignature(signableParams, apiSecret)
@@ -77,6 +94,7 @@ export class CloudinaryProvider extends MediaProvider {
             folder,
             public_id,
             context,
+            ...(transformation ? { transformation } : {}),
             resource_type: 'video',
             provider_asset_id: fullPublicId,
             max_size_bytes,

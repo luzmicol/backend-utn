@@ -103,7 +103,7 @@ export function normalizePostMedia(post) {
     return []
 }
 
-async function createUploadIntent(user_id, { media_type, mime_type, size_bytes } = {}) {
+async function createUploadIntent(user_id, { media_type, mime_type, size_bytes, trim_start, trim_end, mute } = {}) {
     const { media_type: validType, mime_type: validMime, size_bytes: validSize, rule } =
         validateMediaIntentInput({ media_type, mime_type, size_bytes })
 
@@ -157,7 +157,10 @@ async function createUploadIntent(user_id, { media_type, mime_type, size_bytes }
             media_type: validType,
             mime_type: validMime,
             max_size_bytes: rule.maxSizeBytes,
-            expires_at
+            expires_at,
+            trim_start,
+            trim_end,
+            mute
         })
     } catch (error) {
         if (reservedVideoBytes > 0) {
