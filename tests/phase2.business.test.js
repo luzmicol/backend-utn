@@ -25,8 +25,12 @@ test('Explore trending cache: reutiliza caché en memoria y se invalida con inva
     const origTrending = explore_repository.getTrendingPosts
     const prevUrl = process.env.UPSTASH_REDIS_REST_URL
     const prevToken = process.env.UPSTASH_REDIS_REST_TOKEN
+    const prevKvUrl = process.env.KV_REST_API_URL
+    const prevKvToken = process.env.KV_REST_API_TOKEN
     delete process.env.UPSTASH_REDIS_REST_URL
     delete process.env.UPSTASH_REDIS_REST_TOKEN
+    delete process.env.KV_REST_API_URL
+    delete process.env.KV_REST_API_TOKEN
     invalidateTrendingCache()
 
     let dbCalls = 0
@@ -50,6 +54,8 @@ test('Explore trending cache: reutiliza caché en memoria y se invalida con inva
         invalidateTrendingCache()
         if (prevUrl !== undefined) process.env.UPSTASH_REDIS_REST_URL = prevUrl
         if (prevToken !== undefined) process.env.UPSTASH_REDIS_REST_TOKEN = prevToken
+        if (prevKvUrl !== undefined) process.env.KV_REST_API_URL = prevKvUrl
+        if (prevKvToken !== undefined) process.env.KV_REST_API_TOKEN = prevKvToken
     }
 })
 

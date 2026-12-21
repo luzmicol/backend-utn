@@ -15,6 +15,7 @@ import {
 } from '../services/media/cloudinary.provider.js'
 import media_upload_intent_repository from '../repositories/mediaUploadIntent.repository.js'
 import media_usage_budget_repository from '../repositories/mediaUsageBudget.repository.js'
+import ENVIRONMENT from '../config/environment.config.js'
 
 test('Media validation: rechaza tipos, MIME no autorizados y tamanos > 50 MB para video', () => {
     assert.throws(() => validateMediaIntentInput({ media_type: 'audio', mime_type: 'audio/mp3', size_bytes: 1000 }), { status: 400 })
@@ -47,6 +48,7 @@ test('Cloudinary intent: autoriza video firmado sin exponer API_SECRET, controla
     const prevCloud = process.env.CLOUDINARY_CLOUD_NAME
     const prevKey = process.env.CLOUDINARY_API_KEY
     const prevSecret = process.env.CLOUDINARY_API_SECRET
+    const prevEnvSecret = ENVIRONMENT.CLOUDINARY_API_SECRET
 
     process.env.CLOUDINARY_CLOUD_NAME = 'loop-demo'
     process.env.CLOUDINARY_API_KEY = 'key-123'
@@ -97,6 +99,7 @@ test('Cloudinary intent: autoriza video firmado sin exponer API_SECRET, controla
 
         // 4. Cloudinary no configurado -> 503 y libera la reserva atomica
         delete process.env.CLOUDINARY_API_SECRET
+        ENVIRONMENT.CLOUDINARY_API_SECRET = undefined
         media_usage_budget_repository.reserveCapacityAtomically = async (b) => ({ stored_bytes: 0, reserved_bytes: b, alerts_triggered: [] })
         await assert.rejects(
             () => media_service.createUploadIntent(userId, { media_type: 'video', mime_type: 'video/mp4', size_bytes: 2_000_000 }),
@@ -116,6 +119,7 @@ test('Cloudinary intent: autoriza video firmado sin exponer API_SECRET, controla
         else process.env.CLOUDINARY_API_KEY = prevKey
         if (prevSecret === undefined) delete process.env.CLOUDINARY_API_SECRET
         else process.env.CLOUDINARY_API_SECRET = prevSecret
+        ENVIRONMENT.CLOUDINARY_API_SECRET = prevEnvSecret
     }
 })
 
@@ -127,6 +131,7 @@ test('Cloudinary confirmacion (mock): verifica recurso real, rechaza duracion > 
     const prevCloud = process.env.CLOUDINARY_CLOUD_NAME
     const prevKey = process.env.CLOUDINARY_API_KEY
     const prevSecret = process.env.CLOUDINARY_API_SECRET
+    const prevEnvSecret = ENVIRONMENT.CLOUDINARY_API_SECRET
     process.env.CLOUDINARY_CLOUD_NAME = 'loop-demo'
     process.env.CLOUDINARY_API_KEY = 'key-123'
     process.env.CLOUDINARY_API_SECRET = 'sec-123'
@@ -203,6 +208,7 @@ test('Cloudinary confirmacion (mock): verifica recurso real, rechaza duracion > 
         else process.env.CLOUDINARY_API_KEY = prevKey
         if (prevSecret === undefined) delete process.env.CLOUDINARY_API_SECRET
         else process.env.CLOUDINARY_API_SECRET = prevSecret
+        ENVIRONMENT.CLOUDINARY_API_SECRET = prevEnvSecret
     }
 })
 
@@ -310,6 +316,7 @@ test('Limpieza idempotente, concurrencia, fallo Cloudinary, fallo MongoDB y rein
     const prevCloud = process.env.CLOUDINARY_CLOUD_NAME
     const prevKey = process.env.CLOUDINARY_API_KEY
     const prevSecret = process.env.CLOUDINARY_API_SECRET
+    const prevEnvSecret = ENVIRONMENT.CLOUDINARY_API_SECRET
     process.env.CLOUDINARY_CLOUD_NAME = 'loop-demo'
     process.env.CLOUDINARY_API_KEY = 'key-123'
     process.env.CLOUDINARY_API_SECRET = 'sec-123'
@@ -397,6 +404,7 @@ test('Limpieza idempotente, concurrencia, fallo Cloudinary, fallo MongoDB y rein
         else process.env.CLOUDINARY_API_KEY = prevKey
         if (prevSecret === undefined) delete process.env.CLOUDINARY_API_SECRET
         else process.env.CLOUDINARY_API_SECRET = prevSecret
+        ENVIRONMENT.CLOUDINARY_API_SECRET = prevEnvSecret
     }
 })
 

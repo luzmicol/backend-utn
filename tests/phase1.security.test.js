@@ -77,8 +77,12 @@ test('Redis client: opera con fetch mockeado y degrada con circuit breaker ante 
 test('Rate limiting: bloquea con 429 y headers tras superar max en modo fallback local y protege por userId', async () => {
     const prevUrl = process.env.UPSTASH_REDIS_REST_URL
     const prevToken = process.env.UPSTASH_REDIS_REST_TOKEN
+    const prevKvUrl = process.env.KV_REST_API_URL
+    const prevKvToken = process.env.KV_REST_API_TOKEN
     delete process.env.UPSTASH_REDIS_REST_URL
     delete process.env.UPSTASH_REDIS_REST_TOKEN
+    delete process.env.KV_REST_API_URL
+    delete process.env.KV_REST_API_TOKEN
     resetLocalRateLimitStoreForTests()
 
     try {
@@ -109,6 +113,8 @@ test('Rate limiting: bloquea con 429 y headers tras superar max en modo fallback
     } finally {
         if (prevUrl !== undefined) process.env.UPSTASH_REDIS_REST_URL = prevUrl
         if (prevToken !== undefined) process.env.UPSTASH_REDIS_REST_TOKEN = prevToken
+        if (prevKvUrl !== undefined) process.env.KV_REST_API_URL = prevKvUrl
+        if (prevKvToken !== undefined) process.env.KV_REST_API_TOKEN = prevKvToken
     }
 })
 
