@@ -46,7 +46,7 @@ export async function authenticateSocket(socket, next) {
         }
 
         const user = await user_repository.getAuthStatusById(payload.id)
-        if (!user || !user.activo) {
+        if (!user || !user.activo || !user.email_verificado) {
             return next(new Error('AUTH_INVALID'))
         }
 

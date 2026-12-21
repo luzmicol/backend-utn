@@ -112,6 +112,8 @@ const userSchema = new mongoose.Schema(
 )
 
 userSchema.index({ activo: 1, fecha_creacion: -1, _id: -1 })
+userSchema.index({ activo: 1, email_verificado: 1, fecha_creacion: -1, _id: -1 })
+userSchema.index({ email_verificado: 1, fecha_creacion: 1 })
 
 export const USER_COLLECTION_NAME = 'Usuario'
 const User = mongoose.model(USER_COLLECTION_NAME, userSchema)

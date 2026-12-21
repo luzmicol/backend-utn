@@ -29,7 +29,7 @@ async function authMiddleware (request, response, next){
 
         const user = await user_repository.getAuthStatusById(payload.id)
 
-        if (!user || !user.activo) {
+        if (!user || !user.activo || !user.email_verificado) {
             throw new ServerError('Auth token is invalid!', 401)
         }
 

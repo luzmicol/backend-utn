@@ -37,6 +37,7 @@ test('Socket.IO handshake auth: rechaza sin token, rechaza token revocado y acep
             nombre: 'SocketUser',
             email: 'sock@example.com',
             activo: true,
+            email_verificado: true,
             rol: 'user',
             token_version: 2
         })
@@ -51,6 +52,7 @@ test('Socket.IO handshake auth: rechaza sin token, rechaza token revocado y acep
             nombre: 'SocketUser',
             email: 'sock@example.com',
             activo: true,
+            email_verificado: true,
             rol: 'moderator',
             token_version: 0
         })

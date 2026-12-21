@@ -12,7 +12,7 @@ async function validateActiveUser(user_id) {
 
     const user = await user_repository.getPublicById(user_id)
 
-    if (!user || !user.activo) {
+    if (!user || !user.activo || !user.email_verificado) {
         throw new ServerError("Usuario no encontrado o inactivo", 404)
     }
 

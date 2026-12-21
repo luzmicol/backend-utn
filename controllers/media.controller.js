@@ -21,11 +21,12 @@ export async function createUploadIntent(request, response) {
 
 export async function confirmUploadIntent(request, response) {
     const { upload_id } = request.params
-    const { url, width, height } = request.body || {}
+    const { url, width, height, poster_time } = request.body || {}
     const intent = await media_service.confirmUploadIntent(request.user.id, upload_id, {
         url,
         width,
-        height
+        height,
+        poster_time
     })
 
     return response.status(200).send({

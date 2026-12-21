@@ -18,9 +18,12 @@ El body puede ser de distintos tipos de dato:
 
 export async function register(request, response) {
 
-    const { username, email, password } = request.body || {}
+    const { username, email, password, turnstile_token, cf_turnstile_response } = request.body || {}
 
-    const { verification_email_sent } = await auth_service.register(username, email, password)
+    const { verification_email_sent } = await auth_service.register(username, email, password, {
+        turnstileToken: turnstile_token || cf_turnstile_response || null,
+        remoteIp: request.ip || null
+    })
 
     return response.status(201).send({
         ok: true,
@@ -70,7 +73,7 @@ El usuario llega desde la pantalla /resend-email-verification del FRONTEND
 El email viaja en los params porque es un tipo GET
 */
 export async function resend(request, response) {
-    const { email } = request.params
+    const email = request.body?.email ?? request.params?.email
 
     const { message } = await auth_service.resend(email)
 

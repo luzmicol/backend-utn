@@ -184,7 +184,7 @@ const register_limiter = rateLimit({
  *       '503':
  *         $ref: '#/components/responses/ServiceUnavailable'
  */
-auth_router.post('/register', authRegisterLimiter, register_limiter, register)
+auth_router.post('/register', authRegisterLimiter, register)
 
 /**
  * @openapi
@@ -432,7 +432,11 @@ auth_router.post('/verify', authRecoveryLimiter, verify)
  *       '503':
  *         $ref: '#/components/responses/ServiceUnavailable'
  */
-auth_router.get('/verify-email/:email/resend', authRecoveryLimiter, resend_verification_limiter, resend)
+auth_router.post('/verify-email/resend', authRecoveryLimiter, resend)
+auth_router.get('/verify-email/:email/resend', authRecoveryLimiter, resend_verification_limiter, (request, response, next) => {
+    response.setHeader('Deprecation', 'true')
+    return resend(request, response, next)
+})
 // Solicitar recuperación de contraseña
 
 /**

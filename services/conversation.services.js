@@ -73,7 +73,7 @@ async function createOrGetConversation(requester_id, target_user_id) {
 
     const target_user = await user_repository.getPublicById(target_user_id)
 
-    if (!target_user || !target_user.activo) {
+    if (!target_user || !target_user.activo || !target_user.email_verificado) {
         throw new ServerError("Usuario no encontrado o inactivo", 404)
     }
 
@@ -518,7 +518,7 @@ async function createGroup(creator_id, { nombre, participant_ids, file = null } 
     const users = await Promise.all(
         uniqueOtherIds.map((pid) => user_repository.getPublicById(pid))
     )
-    if (users.some((u) => !u || !u.activo)) {
+    if (users.some((u) => !u || !u.activo || !u.email_verificado)) {
         throw new ServerError("Uno o mas participantes no existen o estan inactivos", 404)
     }
 
@@ -633,7 +633,7 @@ async function addGroupParticipants(conversation_id, requester_id, participant_i
     }
 
     const users = await Promise.all(toAdd.map((pid) => user_repository.getPublicById(pid)))
-    if (users.some((u) => !u || !u.activo)) {
+    if (users.some((u) => !u || !u.activo || !u.email_verificado)) {
         throw new ServerError("Uno o mas usuarios no existen o estan inactivos", 404)
     }
 

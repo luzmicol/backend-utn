@@ -103,7 +103,7 @@ export class CloudinaryProvider extends MediaProvider {
         }
     }
 
-    async verifyUploadedAsset(intent) {
+    async verifyUploadedAsset(intent, confirmationPayload = {}) {
         if (!this.isConfigured()) {
             throw new ServerError('Cloudinary no esta configurado en el servidor', 503)
         }
@@ -168,7 +168,12 @@ export class CloudinaryProvider extends MediaProvider {
         const height = typeof resource.height === 'number' ? resource.height : null
         const aspect_ratio = width && height ? Number((width / height).toFixed(4)) : null
 
-        const poster_url = `https://res.cloudinary.com/${cloudName}/video/upload/so_0/${encodedPublicId}.jpg`
+        const rawPosterTime = Number(confirmationPayload?.poster_time)
+        const maxPosterTime = duration !== null && duration > 0 ? Math.max(0, duration - 0.1) : Infinity
+        const posterOffset = Number.isFinite(rawPosterTime) && rawPosterTime > 0
+            ? Number(Math.min(rawPosterTime, maxPosterTime).toFixed(1))
+            : 0
+        const poster_url = `https://res.cloudinary.com/${cloudName}/video/upload/so_${posterOffset}/${encodedPublicId}.jpg`
         const playback_hls_url = `https://res.cloudinary.com/${cloudName}/video/upload/sp_auto/${encodedPublicId}.m3u8`
 
         return {

@@ -128,7 +128,7 @@ test('Bloqueo en followUser: rechaza con 403 si existe bloqueo bidireccional', a
     const userA = new mongoose.Types.ObjectId().toString()
     const userB = new mongoose.Types.ObjectId().toString()
 
-    user_repository.getPublicById = async () => ({ _id: userB, activo: true })
+    user_repository.getPublicById = async () => ({ _id: userB, activo: true, email_verificado: true })
     block_repository.isBlockedEitherWay = async () => true
 
     try {

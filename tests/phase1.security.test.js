@@ -177,6 +177,7 @@ test('JWT revocation: authMiddleware rechaza token con tv desactualizado y carga
             nombre: 'Test',
             email: 'test@example.com',
             activo: true,
+            email_verificado: true,
             rol: 'user',
             token_version: 1
         })
@@ -197,6 +198,7 @@ test('JWT revocation: authMiddleware rechaza token con tv desactualizado y carga
             nombre: 'Mod',
             email: 'mod@example.com',
             activo: true,
+            email_verificado: true,
             rol: 'moderator',
             token_version: 0
         })

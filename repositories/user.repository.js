@@ -21,7 +21,7 @@ class UserRepository {
         const safeLimit = Math.min(Math.max(Number.parseInt(limit, 10) || 15, 1), 15)
         const skip = (safePage - 1) * safeLimit
 
-        const filter = { activo: true }
+        const filter = { activo: true, email_verificado: true }
         if (exclude_user_id) {
             filter._id = { $ne: exclude_user_id }
         }
@@ -58,7 +58,7 @@ class UserRepository {
     }
 
     async getPublicProfileById(user_id){
-        const result = await User.findOne({ _id: user_id, activo: true }).select('_id nombre username avatar_url bio fecha_creacion')
+        const result = await User.findOne({ _id: user_id, activo: true, email_verificado: true }).select('_id nombre username avatar_url bio fecha_creacion')
         return result
     }
 
@@ -69,7 +69,7 @@ class UserRepository {
 
     async getAuthStatusById(user_id){
         const result = await User.findById(user_id)
-            .select('_id nombre username email avatar_url activo rol token_version')
+            .select('_id nombre username email avatar_url activo email_verificado rol token_version')
             .lean()
         return result
     }
@@ -82,7 +82,8 @@ class UserRepository {
         if (!Array.isArray(usernames) || usernames.length === 0) return []
         return await User.find({
             username: { $in: usernames },
-            activo: true
+            activo: true,
+            email_verificado: true
         })
             .select('_id nombre username avatar_url')
             .lean()
@@ -92,7 +93,7 @@ class UserRepository {
         const safeLimit = Math.min(Math.max(Number(limit) || 6, 1), 10)
         const trimmed = typeof term === 'string' ? term.trim() : ''
 
-        const query = { activo: true }
+        const query = { activo: true, email_verificado: true }
 
         if (trimmed) {
             const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -138,9 +139,10 @@ class UserRepository {
     }
 
     async getByName(name){
-        await User.find({
+        return await User.find({
             nombre: name, 
-            activo: true
+            activo: true,
+            email_verificado: true
         })
     }
 
@@ -153,7 +155,8 @@ class UserRepository {
                 $regex: escaped,
                 $options: 'i'
             },
-            activo: true
+            activo: true,
+            email_verificado: true
         })
         .select('_id nombre username avatar_url')
         .limit(5)
@@ -314,6 +317,28 @@ class UserRepository {
     async verifyEmailById(user_id){
         const result = await User.findByIdAndUpdate(user_id, {email_verificado: true})
         return result
+    }
+
+    async findExpiredUnverifiedCandidates(cutoff_date, limit = 100) {
+        const safeLimit = Math.min(Math.max(Number.parseInt(limit, 10) || 100, 1), 500)
+        return await User.find({
+            email_verificado: false,
+            fecha_creacion: { $lt: cutoff_date }
+        })
+            .select('_id fecha_creacion email_verificado activo rol')
+            .sort({ fecha_creacion: 1, _id: 1 })
+            .limit(safeLimit)
+            .lean()
+    }
+
+    async deleteUnverifiedByIdIfStillPending(user_id, cutoff_date) {
+        return await User.findOneAndDelete({
+            _id: user_id,
+            email_verificado: false,
+            fecha_creacion: { $lt: cutoff_date }
+        })
+            .select('_id')
+            .lean()
     }
 
     async setActiveConversation(user_id, conversation_id, { session_id = null, stale_cutoff = null } = {}) {

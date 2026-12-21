@@ -20,6 +20,8 @@ import { maskEmails } from "../utils/log.util.js"
 import { generateAvailableUsername } from "../utils/migrate-usernames.util.js"
 import { randomUUID } from "node:crypto"
 import jwt from "jsonwebtoken"
+import mongoose from "mongoose"
+import { verifyTurnstileToken } from "./turnstile.services.js"
 
 // Expresion regular para validar emails
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -116,7 +118,7 @@ async function sendMailWithAudit(contextLabel, user, mailOptions, logoMode) {
         info = await mailer_transporter.sendMail(mailOptions)
     } catch (error) {
         console.error(
-            `[Mail:${contextLabel}] Error de envio | userId=${userId} | domain=${domain} | code=${error?.code || "N/A"} | responseCode=${error?.responseCode || "N/A"} | command=${error?.command || "N/A"} | message=${error?.message || "Error desconocido"}`
+            `[Mail:${contextLabel}] Error de envio | userId=${userId} | domain=${domain} | code=${error?.code || "N/A"} | responseCode=${error?.responseCode || "N/A"} | command=${error?.command || "N/A"} | message=${maskEmails(error?.message || "Error desconocido")}`
         )
         throw error
     }
@@ -126,7 +128,7 @@ async function sendMailWithAudit(contextLabel, user, mailOptions, logoMode) {
 
     if (rejected.length > 0 || accepted.length === 0) {
         console.error(
-            `[Mail:${contextLabel}] Rechazado por SMTP | userId=${userId} | domain=${domain} | acceptedCount=${accepted.length} | rejectedCount=${rejected.length} | response=${info?.response || "N/A"}`
+            `[Mail:${contextLabel}] Rechazado por SMTP | userId=${userId} | domain=${domain} | acceptedCount=${accepted.length} | rejectedCount=${rejected.length} | response=${maskEmails(info?.response || "N/A")}`
         )
         const rejectError = new Error("SMTP no acepto al destinatario")
         rejectError.code = "SMTP_REJECTED"
@@ -134,7 +136,7 @@ async function sendMailWithAudit(contextLabel, user, mailOptions, logoMode) {
     }
 
     console.info(
-        `[Mail:${contextLabel}] Aceptado por SMTP | userId=${userId} | domain=${domain} | messageId=${info?.messageId || "N/A"} | response=${info?.response || "N/A"}`
+        `[Mail:${contextLabel}] Aceptado por SMTP | userId=${userId} | domain=${domain} | messageId=${info?.messageId || "N/A"} | response=${maskEmails(info?.response || "N/A")}`
     )
 
     return info
@@ -249,7 +251,9 @@ REGISTER
 5. Crea al usuario en DB.
 6. Le envía el mail de verificación.
 */
-async function register(username, email, password) {
+async function register(username, email, password, { turnstileToken = null, remoteIp = null } = {}) {
+
+    await verifyTurnstileToken({ token: turnstileToken, remoteIp })
 
     if (
         !username ||
