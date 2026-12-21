@@ -75,6 +75,20 @@ async function execute(path, body) {
         }
 
         const payload = await response.json()
+
+        if (payload && typeof payload === 'object' && !Array.isArray(payload) && payload.error) {
+            circuitOpenUntil = Date.now() + CIRCUIT_BREAKER_COOLDOWN_MS
+            console.error(`[Redis] Error de comando en ${path || '/'}: ${payload.error}`)
+            return { ok: false, data: null, unavailable: true }
+        }
+
+        if (Array.isArray(payload) && payload.some((item) => item && item.error)) {
+            circuitOpenUntil = Date.now() + CIRCUIT_BREAKER_COOLDOWN_MS
+            console.error(`[Redis] Error en comando de pipeline en ${path || '/'}`)
+            return { ok: false, data: null, unavailable: true }
+        }
+
+        circuitOpenUntil = 0
         return { ok: true, data: payload, unavailable: false }
     } catch (error) {
         circuitOpenUntil = Date.now() + CIRCUIT_BREAKER_COOLDOWN_MS
@@ -86,6 +100,12 @@ async function execute(path, body) {
 const redisClient = {
     isConfigured: isRedisConfigured,
     isAvailable: isRedisAvailable,
+
+    async ping() {
+        const res = await execute('', ['PING'])
+        if (!res.ok) return { ok: false, value: null }
+        return { ok: true, value: res.data?.result ?? null }
+    },
 
     async get(key) {
         const res = await execute('', ['GET', key])

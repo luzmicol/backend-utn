@@ -14,6 +14,10 @@ import { resolveMentionsFromContent } from '../utils/mentions.util.js'
 import { cleanupExpiredUnverifiedAccounts } from '../services/unverifiedAccountCleanup.services.js'
 import { verifyTurnstileToken, setTurnstileFetchForTests } from '../services/turnstile.services.js'
 import mailer_transporter from '../config/mailer.config.js'
+import redisClient, {
+    setRedisFetchForTests,
+    resetRedisCircuitForTests
+} from '../config/redis.config.js'
 
 function createMockRes() {
     let statusCode = 200
@@ -394,5 +398,62 @@ test('Cloudflare Turnstile (unit): inactivo sin secret, valida en backend con se
         else process.env.TURNSTILE_SECRET_KEY = prevSecret
         if (prevFailMode === undefined) delete process.env.TURNSTILE_FAIL_MODE
         else process.env.TURNSTILE_FAIL_MODE = prevFailMode
+    }
+})
+
+test('Redis/Upstash (unit): soporta alias KV_REST_API_*, detecta errores de comando en HTTP 200 y recupera circuit breaker', async () => {
+    const prevUpstashUrl = process.env.UPSTASH_REDIS_REST_URL
+    const prevUpstashToken = process.env.UPSTASH_REDIS_REST_TOKEN
+    const prevKvUrl = process.env.KV_REST_API_URL
+    const prevKvToken = process.env.KV_REST_API_TOKEN
+
+    delete process.env.UPSTASH_REDIS_REST_URL
+    delete process.env.UPSTASH_REDIS_REST_TOKEN
+    process.env.KV_REST_API_URL = 'https://kv-alias.example.com'
+    process.env.KV_REST_API_TOKEN = 'kv-write-token'
+    resetRedisCircuitForTests()
+
+    try {
+        // 1. Ping exitoso usando alias KV_REST_API_*
+        setRedisFetchForTests(async () => ({
+            ok: true,
+            status: 200,
+            async json() { return { result: 'PONG' } }
+        }))
+        const pingRes = await redisClient.ping()
+        assert.equal(pingRes.ok, true)
+        assert.equal(pingRes.value, 'PONG')
+
+        // 2. Error de comando en HTTP 200 (ej. token read-only en pipeline) abre circuit breaker
+        setRedisFetchForTests(async () => ({
+            ok: true,
+            status: 200,
+            async json() { return [{ error: 'NOPERM this user has no permissions to run the incr command' }] }
+        }))
+        const pipeFail = await redisClient.pipeline([['INCR', 'test:key']])
+        assert.equal(pipeFail.ok, false)
+        assert.equal(redisClient.isAvailable(), false)
+
+        // 3. Tras reset/expiracion del cooldown, se recupera correctamente
+        resetRedisCircuitForTests()
+        setRedisFetchForTests(async () => ({
+            ok: true,
+            status: 200,
+            async json() { return { result: 'PONG' } }
+        }))
+        const recovered = await redisClient.ping()
+        assert.equal(recovered.ok, true)
+        assert.equal(redisClient.isAvailable(), true)
+    } finally {
+        setRedisFetchForTests(null)
+        resetRedisCircuitForTests()
+        if (prevUpstashUrl === undefined) delete process.env.UPSTASH_REDIS_REST_URL
+        else process.env.UPSTASH_REDIS_REST_URL = prevUpstashUrl
+        if (prevUpstashToken === undefined) delete process.env.UPSTASH_REDIS_REST_TOKEN
+        else process.env.UPSTASH_REDIS_REST_TOKEN = prevUpstashToken
+        if (prevKvUrl === undefined) delete process.env.KV_REST_API_URL
+        else process.env.KV_REST_API_URL = prevKvUrl
+        if (prevKvToken === undefined) delete process.env.KV_REST_API_TOKEN
+        else process.env.KV_REST_API_TOKEN = prevKvToken
     }
 })
