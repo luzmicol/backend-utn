@@ -33,6 +33,18 @@ export async function confirmUploadIntent(request, response) {
     })
 }
 
+export async function cancelUploadIntent(request, response) {
+    const { upload_id } = request.params
+    const result = await media_service.cancelUploadIntent(request.user.id, upload_id)
+
+    return response.status(200).send({
+        ok: true,
+        status: 200,
+        message: 'Carga multimedia cancelada correctamente',
+        data: result
+    })
+}
+
 export async function getUploadIntentStatus(request, response) {
     const { upload_id } = request.params
     const intent = await media_service.getUploadIntentStatus(request.user.id, upload_id)

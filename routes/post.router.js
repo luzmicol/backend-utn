@@ -101,7 +101,7 @@ post_router.use(authMiddleware)
  *       '502':
  *         description: Error al almacenar la imagen en Vercel Blob
  */
-post_router.post('/upload-image', uploadLimiter, uploadSingleImage('imagen'), uploadImage)
+post_router.post('/upload-image', uploadLimiter, uploadSingleImage('imagen', { allowGif: true }), uploadImage)
 post_router.post('/', writeContentLimiter, uploadOptionalPostImages({ maxFiles: 5, maxBytes: 5 * 1024 * 1024 }), create)
 
 /**

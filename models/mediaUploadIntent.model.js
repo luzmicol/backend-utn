@@ -3,7 +3,7 @@ import { USER_COLLECTION_NAME } from './user.model.js'
 import { POST_COLLECTION_NAME } from './post.model.js'
 
 export const MEDIA_TYPES = ['image', 'gif', 'video']
-export const MEDIA_PROVIDERS = ['vercel_blob', 'cloudflare_stream']
+export const MEDIA_PROVIDERS = ['vercel_blob', 'cloudinary']
 export const UPLOAD_INTENT_STATUSES = [
     'authorized',
     'uploaded',
@@ -89,6 +89,14 @@ const mediaUploadIntentSchema = new mongoose.Schema({
     size_bytes: {
         type: Number,
         default: null
+    },
+    reserved_transformations: {
+        type: Number,
+        default: 0
+    },
+    budget_released: {
+        type: Boolean,
+        default: false
     },
     fk_id_publicacion: {
         type: mongoose.Schema.Types.ObjectId,

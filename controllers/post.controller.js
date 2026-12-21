@@ -24,13 +24,16 @@ export async function create(request, response) {
     const uploadedImages = Array.isArray(request.body?.uploaded_images)
         ? request.body.uploaded_images
         : []
+    const mediaUploadIds = Array.isArray(request.body?.media_upload_ids)
+        ? request.body.media_upload_ids
+        : []
 
     const post_created = await post_service.create(
         request.user.id,
         contenido,
         community_id,
         files,
-        { uploadedImages }
+        { uploadedImages, mediaUploadIds }
     )
 
     return response.status(201).send({

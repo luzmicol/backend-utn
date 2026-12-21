@@ -9,6 +9,8 @@ import community_repository from "../repositories/community.repository.js"
 import community_member_repository from "../repositories/communityMember.repository.js"
 import storage_service from "./storage.services.js"
 import block_service from "./block.services.js"
+import media_service from "./media/media.services.js"
+import media_upload_intent_repository from "../repositories/mediaUploadIntent.repository.js"
 import { invalidateTrendingCache } from "./explore.services.js"
 import notification_service from "./notification.services.js"
 import ServerError from "../utils/error.util.js"
@@ -67,13 +69,15 @@ async function uploadPostImage(user_id, file = null) {
     const uploaded = await storage_service.uploadImage(file.buffer, {
         folder: "posts",
         filenamePrefix: String(user_id),
-        maxDimension: POST_IMAGE_MAX_DIMENSION
+        maxDimension: POST_IMAGE_MAX_DIMENSION,
+        allowGif: true
     })
 
     return {
         url: uploaded.url,
         width: uploaded.width ?? null,
-        height: uploaded.height ?? null
+        height: uploaded.height ?? null,
+        type: uploaded.type || 'image'
     }
 }
 
@@ -117,7 +121,7 @@ function validateOptionalContenido(contenido) {
     return trimmed
 }
 
-async function create(user_id, contenido, community_id, filesInput = null, { uploadedImages: preUploadedInput = [] } = {}) {
+async function create(user_id, contenido, community_id, filesInput = null, { uploadedImages: preUploadedInput = [], mediaUploadIds = [] } = {}) {
     const valid_contenido = validateOptionalContenido(contenido)
     const files = Array.isArray(filesInput)
         ? filesInput.filter((f) => f && f.buffer)
@@ -125,13 +129,20 @@ async function create(user_id, contenido, community_id, filesInput = null, { upl
             ? [filesInput]
             : []
     const preUploaded = validatePreUploadedImages(preUploadedInput, user_id)
+    const cleanMediaIds = Array.isArray(mediaUploadIds)
+        ? mediaUploadIds.filter((id) => typeof id === 'string' && id.trim())
+        : []
 
     if (files.length + preUploaded.length > MAX_POST_IMAGES) {
         throw new ServerError(`Solo se permiten hasta ${MAX_POST_IMAGES} imagenes por publicacion`, 400)
     }
 
-    if (!valid_contenido && files.length === 0 && preUploaded.length === 0) {
-        throw new ServerError("Debes escribir un texto o adjuntar una imagen para publicar", 400)
+    if (cleanMediaIds.length > 0 && (files.length > 0 || preUploaded.length > 0)) {
+        throw new ServerError("Una publicacion puede contener imagenes/GIFs o un video, no ambos", 400)
+    }
+
+    if (!valid_contenido && files.length === 0 && preUploaded.length === 0 && cleanMediaIds.length === 0) {
+        throw new ServerError("Debes escribir un texto o adjuntar contenido multimedia para publicar", 400)
     }
 
     let resolved_community_id = null
@@ -165,14 +176,20 @@ async function create(user_id, contenido, community_id, filesInput = null, { upl
             const uploaded = await storage_service.uploadImage(file.buffer, {
                 folder: "posts",
                 filenamePrefix: String(user_id),
-                maxDimension: POST_IMAGE_MAX_DIMENSION
+                maxDimension: POST_IMAGE_MAX_DIMENSION,
+                allowGif: true
             })
             uploadedImages.push({
                 url: uploaded.url,
                 width: uploaded.width ?? null,
-                height: uploaded.height ?? null
+                height: uploaded.height ?? null,
+                type: uploaded.type || 'image'
             })
         }
+
+        const attachedMedia = cleanMediaIds.length > 0
+            ? await media_service.validateIntentsForPostAttachment(user_id, cleanMediaIds)
+            : []
 
         const allImages = [...preUploaded, ...uploadedImages]
         const firstImage = allImages[0] || null
@@ -185,8 +202,13 @@ async function create(user_id, contenido, community_id, filesInput = null, { upl
             firstImage ? firstImage.url : "",
             firstImage ? firstImage.width : null,
             firstImage ? firstImage.height : null,
-            allImages
+            allImages,
+            attachedMedia
         )
+
+        if (cleanMediaIds.length > 0) {
+            await media_upload_intent_repository.markAttachedToPost(cleanMediaIds, post_created._id)
+        }
 
         await notification_service.notifyMentions({
             actor_id: user_id,
@@ -495,6 +517,14 @@ async function remove(post_id, user_id) {
         for (const url of candidateImageUrls) {
             if (!referencedUrls.has(url)) {
                 cleanupTasks.push(storage_service.deleteImageByUrl(url))
+            }
+        }
+    }
+
+    if (Array.isArray(post.media) && post.media.length > 0) {
+        for (const item of post.media) {
+            if (item?.provider === 'cloudinary' && item?.upload_id) {
+                cleanupTasks.push(media_service.deleteVideoAssetAndReleaseBudget(item.upload_id))
             }
         }
     }

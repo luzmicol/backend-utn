@@ -3,6 +3,7 @@ import ServerError from '../utils/error.util.js'
 
 const MAX_INPUT_IMAGE_BYTES = 10 * 1024 * 1024 // 10 MB
 const ALLOWED_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp']
+const ALLOWED_POST_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
 
 const upload = multer({
     storage: multer.memoryStorage(),
@@ -20,11 +21,31 @@ const upload = multer({
     }
 })
 
-export function uploadSingleImage(fieldName) {
-    const handler = upload.single(fieldName)
+export function uploadSingleImage(fieldName, { allowGif = false } = {}) {
+    const allowed = allowGif ? ALLOWED_POST_MIME_TYPES : ALLOWED_MIME_TYPES
+    const customSingle = multer({
+        storage: multer.memoryStorage(),
+        limits: {
+            fileSize: MAX_INPUT_IMAGE_BYTES,
+            files: 1
+        },
+        fileFilter: (_request, file, callback) => {
+            if (!allowed.includes(file.mimetype)) {
+                return callback(
+                    new ServerError(
+                        allowGif
+                            ? 'Formato no permitido. Solo JPG, PNG, WebP o GIF'
+                            : 'Formato de imagen no permitido. Solo JPG, PNG o WebP',
+                        400
+                    )
+                )
+            }
+            callback(null, true)
+        }
+    }).single(fieldName)
 
     return (request, response, next) => {
-        handler(request, response, (error) => {
+        customSingle(request, response, (error) => {
             if (!error) {
                 return next()
             }
@@ -49,9 +70,9 @@ export function uploadOptionalSingleImage(fieldName, { maxBytes = 5 * 1024 * 102
             files: 1
         },
         fileFilter: (_request, file, callback) => {
-            if (!ALLOWED_MIME_TYPES.includes(file.mimetype)) {
+            if (!ALLOWED_POST_MIME_TYPES.includes(file.mimetype)) {
                 return callback(
-                    new ServerError('Formato de imagen no permitido. Solo JPG, PNG o WebP', 400)
+                    new ServerError('Formato de imagen no permitido. Solo JPG, PNG, WebP o GIF', 400)
                 )
             }
             callback(null, true)
@@ -93,9 +114,9 @@ export function uploadOptionalPostImages({ maxFiles = 5, maxBytes = 5 * 1024 * 1
             files: maxFiles
         },
         fileFilter: (_request, file, callback) => {
-            if (!ALLOWED_MIME_TYPES.includes(file.mimetype)) {
+            if (!ALLOWED_POST_MIME_TYPES.includes(file.mimetype)) {
                 return callback(
-                    new ServerError('Formato de imagen no permitido. Solo JPG, PNG o WebP', 400)
+                    new ServerError('Formato de imagen no permitido. Solo JPG, PNG, WebP o GIF', 400)
                 )
             }
             callback(null, true)

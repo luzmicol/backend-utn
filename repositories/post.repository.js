@@ -9,7 +9,8 @@ class PostRepository {
         imagen_url = '',
         imagen_width = null,
         imagen_height = null,
-        imagenes = []
+        imagenes = [],
+        media = []
     ) {
         const post_created = await Post.create({
             contenido: contenido,
@@ -17,6 +18,7 @@ class PostRepository {
             imagen_width: imagen_width,
             imagen_height: imagen_height,
             imagenes: imagenes,
+            media: media,
             fk_id_usuario: user_id,
             fk_id_comunidad: community_id,
             menciones: menciones

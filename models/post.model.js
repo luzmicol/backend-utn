@@ -28,7 +28,8 @@ const postSchema = new mongoose.Schema(
                 {
                     url: { type: String, required: true },
                     width: { type: Number, default: null },
-                    height: { type: Number, default: null }
+                    height: { type: Number, default: null },
+                    type: { type: String, enum: ['image', 'gif'], default: 'image' }
                 }
             ],
             default: []
@@ -58,7 +59,7 @@ const postSchema = new mongoose.Schema(
                     order: { type: Number, default: 0 },
                     provider: {
                         type: String,
-                        enum: ['vercel_blob', 'cloudflare_stream'],
+                        enum: ['vercel_blob', 'cloudinary'],
                         default: 'vercel_blob'
                     },
                     provider_asset_id: { type: String, default: '' },

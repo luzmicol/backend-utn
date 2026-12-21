@@ -1,13 +1,41 @@
 import crypto from 'node:crypto'
 import ServerError from '../../utils/error.util.js'
 import media_upload_intent_repository from '../../repositories/mediaUploadIntent.repository.js'
-import { validateMediaIntentInput } from './mediaProvider.interface.js'
+import media_usage_budget_repository from '../../repositories/mediaUsageBudget.repository.js'
+import {
+    validateMediaIntentInput,
+    getMediaLimits,
+    estimateVideoTransformations,
+    estimateTotalCredits
+} from './mediaProvider.interface.js'
 import vercel_blob_provider from './vercelBlob.provider.js'
-import cloudflare_stream_provider from './cloudflareStream.provider.js'
+import cloudinary_provider from './cloudinary.provider.js'
 
 const PROVIDERS = {
     vercel_blob: vercel_blob_provider,
-    cloudflare_stream: cloudflare_stream_provider
+    cloudinary: cloudinary_provider
+}
+
+const ALERT_THRESHOLDS = [70, 85, 95]
+const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000
+
+async function evaluateBudgetAlerts(budgetDoc, limits) {
+    if (!budgetDoc || !limits?.videoGlobalStorageBytes) return
+    const storageRatio = ((budgetDoc.stored_bytes + budgetDoc.reserved_bytes) / limits.videoGlobalStorageBytes) * 100
+    const credits = estimateTotalCredits(budgetDoc)
+    const creditsRatio = limits.videoEstimatedCreditsLimit > 0
+        ? (credits.total_estimated_credits / limits.videoEstimatedCreditsLimit) * 100
+        : 0
+    const maxRatio = Math.max(storageRatio, creditsRatio)
+
+    for (const threshold of ALERT_THRESHOLDS) {
+        if (maxRatio >= threshold && !(budgetDoc.alerts_triggered || []).includes(threshold)) {
+            console.warn(
+                `[MediaBudget] Alerta Cloudinary: storage=${storageRatio.toFixed(1)}%, creditos_est=${credits.total_estimated_credits}/${limits.videoEstimatedCreditsLimit} (${creditsRatio.toFixed(1)}%, umbral ${threshold}%)`
+            )
+            await media_usage_budget_repository.recordAlertThreshold(threshold)
+        }
+    }
 }
 
 export function getProviderByName(name) {
@@ -80,17 +108,66 @@ async function createUploadIntent(user_id, { media_type, mime_type, size_bytes }
         validateMediaIntentInput({ media_type, mime_type, size_bytes })
 
     const provider = getProviderByName(rule.provider)
+    const limits = getMediaLimits()
+    let reservedVideoBytes = 0
+    let reservedTransformations = 0
+
+    if (validType === 'video') {
+        // 1. Cuota por usuario (max 5 videos activos/completados cada 30 dias)
+        const since30d = new Date(Date.now() - THIRTY_DAYS_MS)
+        const recentCount = await media_upload_intent_repository.countRecentVideoIntentsByUser(user_id, since30d)
+        if (recentCount >= limits.videoMaxPerUser30d) {
+            await media_usage_budget_repository.recordBlockedEvent(`user_30d_quota:${user_id}`)
+            throw new ServerError(
+                `Alcanzaste el limite de ${limits.videoMaxPerUser30d} videos nuevos cada 30 dias`,
+                429
+            )
+        }
+
+        // 2. Reserva atomica de almacenamiento + transformaciones estimadas (peor caso: duracion maxima)
+        const worstCaseTransf = estimateVideoTransformations(limits.videoMaxDurationSeconds, limits)
+        const reserved = await media_usage_budget_repository.reserveCapacityAtomically(
+            validSize,
+            limits.videoGlobalStorageBytes,
+            {
+                transformationsToReserve: worstCaseTransf,
+                maxEstimatedCredits: limits.videoEstimatedCreditsLimit
+            }
+        )
+        if (!reserved) {
+            await media_usage_budget_repository.recordBlockedEvent('global_budget_or_credits_reached')
+            throw new ServerError(
+                'Se alcanzo el limite global preventivo de videos de la beta. Intenta mas tarde.',
+                503
+            )
+        }
+        reservedVideoBytes = validSize
+        reservedTransformations = worstCaseTransf
+        await evaluateBudgetAlerts(reserved, limits)
+    }
+
     const upload_id = crypto.randomUUID()
     const expires_at = new Date(Date.now() + rule.intentTtlMs)
 
-    const authorization = await provider.createUploadAuthorization({
-        upload_id,
-        user_id,
-        media_type: validType,
-        mime_type: validMime,
-        max_size_bytes: rule.maxSizeBytes,
-        expires_at
-    })
+    let authorization
+    try {
+        authorization = await provider.createUploadAuthorization({
+            upload_id,
+            user_id,
+            media_type: validType,
+            mime_type: validMime,
+            max_size_bytes: rule.maxSizeBytes,
+            expires_at
+        })
+    } catch (error) {
+        if (reservedVideoBytes > 0) {
+            await media_usage_budget_repository.releaseReservation(reservedVideoBytes, {
+                transformationsToRelease: reservedTransformations,
+                failed: true
+            })
+        }
+        throw error
+    }
 
     const intent = await media_upload_intent_repository.create({
         upload_id,
@@ -100,6 +177,7 @@ async function createUploadIntent(user_id, { media_type, mime_type, size_bytes }
         mime_type: validMime,
         max_size_bytes: rule.maxSizeBytes,
         declared_size_bytes: validSize,
+        reserved_transformations: reservedTransformations,
         estado: 'authorized',
         provider_asset_id: authorization.provider_asset_id || '',
         expires_at
@@ -136,6 +214,9 @@ async function confirmUploadIntent(user_id, upload_id, confirmationPayload = {})
     if (intent.estado === 'expired' || Date.now() > new Date(intent.expires_at).getTime()) {
         if (intent.estado !== 'expired') {
             await media_upload_intent_repository.updateByUploadId(upload_id, { estado: 'expired' })
+            if (intent.media_type === 'video') {
+                await media_usage_budget_repository.releaseReservation(intent.declared_size_bytes, { failed: false })
+            }
         }
         throw new ServerError('La autorizacion de subida vencio', 410)
     }
@@ -159,6 +240,20 @@ async function confirmUploadIntent(user_id, upload_id, confirmationPayload = {})
         size_bytes: verified.size_bytes ?? intent.declared_size_bytes,
         provider_asset_id: verified.provider_asset_id || intent.provider_asset_id
     })
+
+    if (intent.media_type === 'video' && intent.estado === 'authorized') {
+        const limits = getMediaLimits()
+        const actualTransf = estimateVideoTransformations(verified.duration ?? limits.videoMaxDurationSeconds, limits)
+        await media_usage_budget_repository.commitReservation(
+            intent.declared_size_bytes,
+            verified.size_bytes ?? intent.declared_size_bytes,
+            verified.duration ?? 0,
+            {
+                reservedTransformations: intent.reserved_transformations || 0,
+                actualTransformations: actualTransf
+            }
+        )
+    }
 
     return updated
 }
@@ -207,10 +302,18 @@ async function validateIntentsForPostAttachment(user_id, uploadIds) {
     }
 
     const byId = new Map(intents.map((item) => [item.upload_id, item]))
+    const limits = getMediaLimits()
+    let videoCount = 0
     const orderedMedia = []
 
     for (let i = 0; i < uniqueIds.length; i++) {
         const intent = byId.get(uniqueIds[i])
+        if (intent.media_type === 'video') {
+            videoCount += 1
+            if (videoCount > limits.videoMaxPerPost) {
+                throw new ServerError(`Solo se permite hasta ${limits.videoMaxPerPost} video por publicacion`, 400)
+            }
+        }
         if (String(intent.fk_id_usuario) !== String(user_id)) {
             throw new ServerError('No tienes permisos para adjuntar este recurso multimedia', 403)
         }
@@ -246,11 +349,137 @@ async function validateIntentsForPostAttachment(user_id, uploadIds) {
     return orderedMedia
 }
 
+/**
+ * Limpieza idempotente de intenciones de video vencidas (solo `authorized` sin publicacion).
+ * Orden seguro: primero intenta eliminar huerfano en proveedor; si el proveedor falla,
+ * NO marca expirada ni libera la reserva para permitir reintento posterior.
+ */
+async function cleanupExpiredVideoIntents({ limit = 50 } = {}) {
+    const expiredCandidates = await media_upload_intent_repository.findExpiredAuthorizedVideoIntents(limit)
+    let cleaned = 0
+    let failed = 0
+
+    for (const candidate of expiredCandidates) {
+        if (candidate.fk_id_publicacion) continue
+
+        if (candidate.provider_asset_id) {
+            const provider = getProviderByName(candidate.provider)
+            try {
+                await provider.deleteAsset(candidate.provider_asset_id)
+            } catch (err) {
+                failed += 1
+                console.error('[MediaService.cleanupExpiredVideoIntents] Error eliminando huerfano en proveedor, se reintentara:', err?.message || err)
+                continue
+            }
+        }
+
+        const claimed = await media_upload_intent_repository.claimExpiredIntentAtomically(candidate.upload_id)
+        if (!claimed) continue
+
+        await media_usage_budget_repository.releaseReservation(claimed.declared_size_bytes, {
+            transformationsToRelease: claimed.reserved_transformations || 0,
+            failed: false
+        })
+        cleaned += 1
+    }
+
+    return { scanned: expiredCandidates.length, cleaned, failed }
+}
+
+/**
+ * Elimina un video del proveedor y libera el presupuesto UNA SOLA VEZ (idempotente).
+ * Orden seguro:
+ * 1. Verifica que exista y no haya sido liberado.
+ * 2. Elimina primero en el proveedor; si falla, NO marca budget_released ni libera presupuesto.
+ * 3. Reclama atomicamente budget_released: true (evita dobles liberaciones concurrentes).
+ * 4. Actualiza presupuesto en MongoDB; si falla, revierte budget_released: false para reintento.
+ */
+async function deleteVideoAssetAndReleaseBudget(upload_id) {
+    const intent = await media_upload_intent_repository.findByUploadId(upload_id)
+    if (!intent || intent.budget_released) {
+        return { released: false }
+    }
+
+    if (intent.provider_asset_id) {
+        const provider = getProviderByName(intent.provider)
+        await provider.deleteAsset(intent.provider_asset_id)
+    }
+
+    const claimed = await media_upload_intent_repository.claimBudgetReleaseAtomically(upload_id)
+    if (!claimed) {
+        return { released: false }
+    }
+
+    try {
+        await media_usage_budget_repository.recordDeletion(
+            claimed.size_bytes ?? claimed.declared_size_bytes ?? 0,
+            claimed.duration ?? 0
+        )
+    } catch (err) {
+        await media_upload_intent_repository.updateByUploadId(upload_id, { budget_released: false }).catch(() => {})
+        throw err
+    }
+
+    return { released: true, upload_id }
+}
+
+/**
+ * Cancela una intencion de subida autorizada por el propio usuario, liberando la reserva
+ * y limpiando cualquier archivo subido parcialmente en Cloudinary.
+ */
+async function cancelUploadIntent(user_id, upload_id) {
+    if (!upload_id || typeof upload_id !== 'string') {
+        throw new ServerError('upload_id invalido', 400)
+    }
+
+    const intent = await media_upload_intent_repository.findByUploadId(upload_id)
+    if (!intent) {
+        return { cancelled: false }
+    }
+    if (String(intent.fk_id_usuario) !== String(user_id)) {
+        throw new ServerError('No tienes permisos para cancelar esta subida', 403)
+    }
+    if (intent.estado === 'attached' || intent.fk_id_publicacion) {
+        throw new ServerError('No se puede cancelar un recurso ya publicado', 409)
+    }
+    if (intent.estado === 'expired' || intent.budget_released) {
+        return { cancelled: true, already_released: true }
+    }
+
+    if (intent.provider_asset_id) {
+        const provider = getProviderByName(intent.provider)
+        await provider.deleteAsset(intent.provider_asset_id).catch(() => {})
+    }
+
+    const claimed = await media_upload_intent_repository.claimBudgetReleaseAtomically(upload_id)
+    if (claimed) {
+        await media_upload_intent_repository.updateByUploadId(upload_id, { estado: 'expired' })
+        if (intent.media_type === 'video') {
+            if (intent.estado === 'authorized') {
+                await media_usage_budget_repository.releaseReservation(intent.declared_size_bytes, {
+                    transformationsToRelease: intent.reserved_transformations || 0,
+                    failed: false
+                })
+            } else {
+                await media_usage_budget_repository.recordDeletion(
+                    intent.size_bytes ?? intent.declared_size_bytes ?? 0,
+                    intent.duration ?? 0
+                )
+            }
+        }
+    }
+
+    return { cancelled: true }
+}
+
 const media_service = {
     createUploadIntent,
     confirmUploadIntent,
+    cancelUploadIntent,
     getUploadIntentStatus,
     validateIntentsForPostAttachment,
+    cleanupExpiredVideoIntents,
+    deleteVideoAssetAndReleaseBudget,
     normalizePostMedia
 }
 

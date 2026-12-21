@@ -4,6 +4,7 @@ import { uploadLimiter } from '../middlewares/rateLimit.middleware.js'
 import {
     createUploadIntent,
     confirmUploadIntent,
+    cancelUploadIntent,
     getUploadIntentStatus
 } from '../controllers/media.controller.js'
 
@@ -16,6 +17,9 @@ media_router.post('/intents', uploadLimiter, createUploadIntent)
 
 // Confirmar carga contra el proveedor y registrar metadatos verificados
 media_router.post('/intents/:upload_id/confirm', uploadLimiter, confirmUploadIntent)
+
+// Cancelar carga en curso o abandonada y liberar reserva
+media_router.post('/intents/:upload_id/cancel', cancelUploadIntent)
 
 // Consultar estado de procesamiento de una carga propia
 media_router.get('/intents/:upload_id', getUploadIntentStatus)
