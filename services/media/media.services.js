@@ -231,10 +231,16 @@ async function confirmUploadIntent(user_id, upload_id, confirmationPayload = {})
     const height = verified.height ?? (Number.isFinite(Number(confirmationPayload.height)) ? Number(confirmationPayload.height) : null)
     const aspect_ratio = verified.aspect_ratio ?? (width && height ? Number((width / height).toFixed(4)) : null)
 
+    const customPosterUrl =
+        typeof confirmationPayload.poster_url === 'string' &&
+        /^https:\/\/[^\s]+$/i.test(confirmationPayload.poster_url.trim())
+            ? confirmationPayload.poster_url.trim()
+            : null
+
     const updated = await media_upload_intent_repository.updateByUploadId(upload_id, {
         estado: verified.estado,
         url: verified.url || intent.url,
-        poster_url: verified.poster_url || intent.poster_url,
+        poster_url: customPosterUrl || verified.poster_url || intent.poster_url,
         playback_hls_url: verified.playback_hls_url || intent.playback_hls_url,
         width,
         height,
