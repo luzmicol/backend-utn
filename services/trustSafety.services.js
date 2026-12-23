@@ -119,7 +119,8 @@ export async function getDashboard({ period = '30d' } = {}) {
         reportsByResource,
         reportsBySeverity,
         dailyReports,
-        avgResolutionAgg
+        avgResolutionAgg,
+        recentReports
     ] = await Promise.all([
         User.countDocuments({}),
         User.countDocuments({ activo: true, email_verificado: true }),
@@ -153,7 +154,13 @@ export async function getDashboard({ period = '30d' } = {}) {
             { $match: { fecha_resolucion: { $ne: null } } },
             { $project: { ms: { $subtract: ['$fecha_resolucion', '$fecha_creacion'] } } },
             { $group: { _id: null, avgMs: { $avg: '$ms' } } }
-        ])
+        ]),
+        Report.find({})
+            .sort({ fecha_creacion: -1, _id: -1 })
+            .limit(6)
+            .populate('fk_id_denunciante', 'nombre username')
+            .populate('fk_id_asignado', 'nombre username')
+            .lean()
     ])
 
     const reportCounts = { new: 0, pending: 0, reviewing: 0, assigned: 0, escalated: 0, resolved: 0, dismissed: 0, archived: 0, total: 0 }
@@ -196,7 +203,8 @@ export async function getDashboard({ period = '30d' } = {}) {
             by_resource: reportsByResource.map((r) => ({ resource: r._id, count: r.count })),
             by_severity: reportsBySeverity.map((s) => ({ severity: s._id || 'medium', count: s.count }))
         },
-        alerts: openAlerts
+        alerts: openAlerts,
+        recent_reports: recentReports
     }
 }
 
