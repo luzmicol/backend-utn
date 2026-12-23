@@ -16,6 +16,7 @@ import message_router from "./routes/message.router.js";
 import notification_router from "./routes/notification.router.js";
 import explore_router from "./routes/explore.router.js";
 import report_router from "./routes/report.router.js";
+import trust_safety_router from "./routes/trustSafety.router.js";
 import media_router from "./routes/media.router.js";
 import cors from 'cors'
 import corsOptions from "./config/cors.config.js";
@@ -55,7 +56,7 @@ app.use(helmet({
 
 app.use(loggerMiddleware)
 app.use(ipBlacklistMiddleware)
-app.use(express.json())
+app.use(express.json({ limit: '256kb' }))
 
 // Ruta raíz para evitar el "Cannot GET /"
 app.get('/', (req, res) => {
@@ -123,6 +124,7 @@ app.use('/api/messages', ensureDatabaseConnection, message_router)
 app.use('/api/notifications', ensureDatabaseConnection, notification_router)
 app.use('/api/explore', ensureDatabaseConnection, explore_router)
 app.use('/api/reports', ensureDatabaseConnection, report_router)
+app.use('/api/trust-safety', ensureDatabaseConnection, trust_safety_router)
 app.use('/api/media', ensureDatabaseConnection, media_router)
 
 app.use(errorHandlerMiddleware)

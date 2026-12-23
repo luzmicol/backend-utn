@@ -12,6 +12,12 @@ const blockSchema = new mongoose.Schema({
         ref: USER_COLLECTION_NAME,
         required: true
     },
+    motivo: {
+        type: String,
+        trim: true,
+        maxlength: 300,
+        default: ''
+    },
     fecha_creacion: {
         type: Date,
         default: Date.now

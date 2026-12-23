@@ -49,8 +49,24 @@ const userSchema = new mongoose.Schema(
         },
         rol: {
             type: String,
-            enum: ['user', 'moderator', 'admin'],
+            enum: ['user', 'community_moderator', 'analyst', 'junior_moderator', 'moderator', 'admin', 'superadmin'],
             default: 'user'
+        },
+        ultima_actividad: {
+            type: Date,
+            default: null
+        },
+        bajo_observacion: {
+            type: Boolean,
+            default: false
+        },
+        notas_internas: {
+            type: [{
+                fk_id_autor: { type: mongoose.Schema.Types.ObjectId, ref: 'Usuario', required: true },
+                contenido: { type: String, required: true, trim: true, maxlength: 1000 },
+                fecha: { type: Date, default: Date.now }
+            }],
+            default: []
         },
         token_version: {
             type: Number,
@@ -102,6 +118,8 @@ const userSchema = new mongoose.Schema(
                 delete ret.active_conversation_id
                 delete ret.active_conversation_at
                 delete ret.active_conversation_sessions
+                delete ret.notas_internas
+                delete ret.bajo_observacion
                 if (ret.bio === undefined || ret.bio === null) {
                     ret.bio = ''
                 }

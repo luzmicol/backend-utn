@@ -1,5 +1,7 @@
 import express from 'express'
 import authMiddleware from '../middlewares/auth.middleware.js'
+import { requireNoRestriction } from '../middlewares/sanction.middleware.js'
+import { trackSuspiciousActivity } from '../services/suspiciousActivity.services.js'
 import { uploadSingleImage } from '../middlewares/upload.middleware.js'
 import { writeContentLimiter, uploadLimiter } from '../middlewares/rateLimit.middleware.js'
 import {
@@ -52,7 +54,7 @@ community_router.use(authMiddleware)
  *       '401':
  *         $ref: '#/components/responses/Unauthorized'
  */
-community_router.post('/', writeContentLimiter, create)
+community_router.post('/', requireNoRestriction('no_create_community'), trackSuspiciousActivity('repetitive_communities'), writeContentLimiter, create)
 
 /**
  * @openapi
@@ -321,7 +323,7 @@ community_router.delete('/:community_id/members/me', leaveCommunity)
  *       '404':
  *         description: Comunidad no encontrada
  */
-community_router.patch('/:community_id/image', uploadLimiter, uploadSingleImage('imagen'), updateImage)
+community_router.patch('/:community_id/image', requireNoRestriction('no_upload_media'), uploadLimiter, uploadSingleImage('imagen'), updateImage)
 community_router.delete('/:community_id/image', deleteImage)
 
 /**

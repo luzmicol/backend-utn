@@ -1,5 +1,7 @@
 import express from 'express'
 import authMiddleware from '../middlewares/auth.middleware.js'
+import { requireNoRestriction } from '../middlewares/sanction.middleware.js'
+import { trackSuspiciousActivity } from '../services/suspiciousActivity.services.js'
 import { uploadOptionalPostImages, uploadSingleImage } from '../middlewares/upload.middleware.js'
 import {
     writeContentLimiter,
@@ -101,8 +103,8 @@ post_router.use(authMiddleware)
  *       '502':
  *         description: Error al almacenar la imagen en Vercel Blob
  */
-post_router.post('/upload-image', uploadLimiter, uploadSingleImage('imagen', { allowGif: true }), uploadImage)
-post_router.post('/', writeContentLimiter, uploadOptionalPostImages({ maxFiles: 5, maxBytes: 5 * 1024 * 1024 }), create)
+post_router.post('/upload-image', requireNoRestriction('no_upload_media'), uploadLimiter, uploadSingleImage('imagen', { allowGif: true }), uploadImage)
+post_router.post('/', requireNoRestriction('no_post'), trackSuspiciousActivity('rapid_posting'), writeContentLimiter, uploadOptionalPostImages({ maxFiles: 5, maxBytes: 5 * 1024 * 1024 }), create)
 
 /**
  * @openapi
@@ -183,7 +185,7 @@ post_router.get('/:post_id', getById)
  *       '404':
  *         $ref: '#/components/responses/NotFound'
  */
-post_router.put('/:post_id', writeContentLimiter, uploadOptionalPostImages({ maxFiles: 5, maxBytes: 5 * 1024 * 1024 }), updateById)
+post_router.put('/:post_id', requireNoRestriction('no_post'), writeContentLimiter, uploadOptionalPostImages({ maxFiles: 5, maxBytes: 5 * 1024 * 1024 }), updateById)
 
 /**
  * @openapi
@@ -237,7 +239,7 @@ post_router.delete('/:post_id', deleteById)
  *       '404':
  *         $ref: '#/components/responses/NotFound'
  */
-post_router.post('/:post_id/likes', interactionLimiter, likePost)
+post_router.post('/:post_id/likes', requireNoRestriction('no_react'), interactionLimiter, likePost)
 
 /**
  * @openapi
@@ -326,7 +328,7 @@ post_router.get('/:post_id/likes', getLikesInfo)
  *       '404':
  *         $ref: '#/components/responses/NotFound'
  */
-post_router.post('/:post_id/comments', writeContentLimiter, createComment)
+post_router.post('/:post_id/comments', requireNoRestriction('no_comment'), trackSuspiciousActivity('repeated_comments'), writeContentLimiter, createComment)
 
 /**
  * @openapi
@@ -453,7 +455,7 @@ post_router.delete('/:post_id/comments/:comment_id', deleteComment)
  *       '404':
  *         $ref: '#/components/responses/NotFound'
  */
-post_router.post('/:post_id/reposts', interactionLimiter, repostPost)
+post_router.post('/:post_id/reposts', requireNoRestriction('no_react'), interactionLimiter, repostPost)
 post_router.delete('/:post_id/reposts', unrepostPost)
 post_router.get('/:post_id/reposts', getRepostsInfo)
 

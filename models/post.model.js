@@ -101,6 +101,14 @@ const postSchema = new mongoose.Schema(
             type: Boolean,
             default: true
         },
+        moderacion: {
+            sensible: { type: Boolean, default: false },
+            comentarios_bloqueados: { type: Boolean, default: false },
+            visibilidad_limitada: { type: Boolean, default: false },
+            motivo_moderacion: { type: String, default: '' },
+            fk_id_moderador: { type: mongoose.Schema.Types.ObjectId, ref: USER_COLLECTION_NAME, default: null },
+            fecha_moderacion: { type: Date, default: null }
+        },
         fecha_creacion: {
             type: Date,
             default: Date.now

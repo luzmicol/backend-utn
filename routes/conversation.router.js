@@ -1,5 +1,7 @@
 import express from 'express'
 import authMiddleware from '../middlewares/auth.middleware.js'
+import { requireNoRestriction } from '../middlewares/sanction.middleware.js'
+import { trackSuspiciousActivity } from '../services/suspiciousActivity.services.js'
 import { uploadOptionalSingleImage } from '../middlewares/upload.middleware.js'
 import { messageLimiter, writeContentLimiter, uploadLimiter } from '../middlewares/rateLimit.middleware.js'
 import {
@@ -65,7 +67,7 @@ conversation_router.use(authMiddleware)
  *       '401':
  *         $ref: '#/components/responses/Unauthorized'
  */
-conversation_router.post('/', messageLimiter, createOrGet)
+conversation_router.post('/', requireNoRestriction('no_message'), messageLimiter, createOrGet)
 conversation_router.get('/', getAll)
 
 /**
@@ -225,7 +227,7 @@ conversation_router.patch('/:conversation_id/read', markAsRead)
  *         description: No perteneces a esta conversacion
  */
 conversation_router.get('/:conversation_id/messages', getMessages)
-conversation_router.post('/:conversation_id/messages', messageLimiter, sendMessage)
+conversation_router.post('/:conversation_id/messages', requireNoRestriction('no_message'), trackSuspiciousActivity('mass_messaging'), messageLimiter, sendMessage)
 
 /**
  * @openapi
@@ -312,7 +314,7 @@ conversation_router.delete('/:conversation_id/request', deleteRequest)
  *       '404':
  *         $ref: '#/components/responses/NotFound'
  */
-conversation_router.post('/groups', writeContentLimiter, uploadLimiter, uploadOptionalSingleImage('imagen', { maxBytes: 5 * 1024 * 1024 }), createGroup)
+conversation_router.post('/groups', requireNoRestriction('no_message'), requireNoRestriction('no_invite'), writeContentLimiter, uploadLimiter, uploadOptionalSingleImage('imagen', { maxBytes: 5 * 1024 * 1024 }), createGroup)
 
 /**
  * @openapi
@@ -390,7 +392,7 @@ conversation_router.patch('/:conversation_id/group', uploadOptionalSingleImage('
  *       '404':
  *         $ref: '#/components/responses/NotFound'
  */
-conversation_router.post('/:conversation_id/participants', addGroupParticipants)
+conversation_router.post('/:conversation_id/participants', requireNoRestriction('no_invite'), addGroupParticipants)
 
 /**
  * @openapi

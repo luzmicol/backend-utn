@@ -1,5 +1,6 @@
 import express from 'express'
 import authMiddleware from '../middlewares/auth.middleware.js'
+import { requireNoRestriction } from '../middlewares/sanction.middleware.js'
 import { uploadLimiter } from '../middlewares/rateLimit.middleware.js'
 import {
     createUploadIntent,
@@ -13,10 +14,10 @@ const media_router = express.Router()
 media_router.use(authMiddleware)
 
 // Solicitar autorizacion de carga directa (Vercel Blob para image/gif, Cloudflare Stream para video)
-media_router.post('/intents', uploadLimiter, createUploadIntent)
+media_router.post('/intents', requireNoRestriction('no_upload_media'), uploadLimiter, createUploadIntent)
 
 // Confirmar carga contra el proveedor y registrar metadatos verificados
-media_router.post('/intents/:upload_id/confirm', uploadLimiter, confirmUploadIntent)
+media_router.post('/intents/:upload_id/confirm', requireNoRestriction('no_upload_media'), uploadLimiter, confirmUploadIntent)
 
 // Cancelar carga en curso o abandonada y liberar reserva
 media_router.post('/intents/:upload_id/cancel', cancelUploadIntent)

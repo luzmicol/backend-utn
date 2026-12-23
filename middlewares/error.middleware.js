@@ -1,13 +1,26 @@
+// Middleware centralizado de errores de LOOP.
+// Garantiza que nunca se filtren stack traces ni detalles internos en respuestas HTTP.
+function errorHandlerMiddleware(error, _request, response, _next) {
+    // Payload demasiado grande (express.json limit)
+    if (error?.type === 'entity.too.large' || error?.status === 413) {
+        return response.status(413).send({
+            ok: false,
+            status: 413,
+            message: 'El cuerpo de la solicitud excede el tamano maximo permitido'
+        })
+    }
 
-//Middleware de errores (Oficina de errores)
-//Si bien llamamos a next en este caso NO nos interesa usarlo PORQUE no hay oficina sig a la de errores
+    // JSON malformado en el body
+    if (error instanceof SyntaxError && error.status === 400 && 'body' in error) {
+        return response.status(400).send({
+            ok: false,
+            status: 400,
+            message: 'JSON malformado en el cuerpo de la solicitud'
+        })
+    }
 
-//Conclusion simple: Con este middleware de errores centralizas cualquier error de tu API, todos los errores terminaran aqui y se manejaran desde aqui
-function errorHandlerMiddleware(error, request, response, next) {
-
-    //Error esperable del sistema
-    if (error.status) {
-        //code solo se incluye si el error lo definio: respuesta aditiva, no rompe a los consumidores actuales
+    // Error esperable del sistema (ServerError)
+    if (error?.status) {
         const body = {
             ok: false,
             status: error.status,
@@ -20,18 +33,14 @@ function errorHandlerMiddleware(error, request, response, next) {
 
         return response.status(error.status).send(body)
     }
-    //Es un error inesperado
-    else {
-        console.error('[Middleware de Error]:', error.stack || error.message || error)
-        //Error generico
-        return response.status(500).send(
-            {
-                ok: false,
-                status: 500,
-                message: 'Internal server error'
-            }
-        )
-    }
+
+    // Error inesperado: loguear solo en servidor, responder generico al cliente
+    console.error('[Middleware de Error]:', error?.stack || error?.message || error)
+    return response.status(500).send({
+        ok: false,
+        status: 500,
+        message: 'Internal server error'
+    })
 }
 
 export default errorHandlerMiddleware

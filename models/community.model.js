@@ -33,6 +33,16 @@ const communitySchema = new mongoose.Schema(
             type: Boolean,
             default: true
         },
+        suspendida: {
+            type: Boolean,
+            default: false
+        },
+        motivo_suspension: {
+            type: String,
+            trim: true,
+            maxlength: 1000,
+            default: ''
+        },
         fecha_creacion: {
             type: Date,
             default: Date.now

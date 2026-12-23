@@ -16,7 +16,7 @@ const communityMemberSchema = new mongoose.Schema(
         },
         rol: {
             type: String,
-            enum: ['user', 'admin', 'owner'],
+            enum: ['user', 'moderator', 'admin', 'owner'],
             default: 'user'
         },
         fecha_creacion: {

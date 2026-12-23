@@ -170,7 +170,7 @@ class UserRepository {
     }
 
     async getPublicById (user_id){
-        const result = await User.findById(user_id).select('-password -password_reset_jti')
+        const result = await User.findById(user_id).select('-password -password_reset_jti -token_version -notas_internas -bajo_observacion')
 
         return result
     }

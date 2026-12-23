@@ -21,6 +21,8 @@ import { getUserReposts } from '../controllers/repost.controller.js'
 import { getMyBookmarks } from '../controllers/bookmark.controller.js'
 import { blockUser, unblockUser, getBlockedUsers } from '../controllers/block.controller.js'
 import authMiddleware from '../middlewares/auth.middleware.js'
+import { requireNoRestriction } from '../middlewares/sanction.middleware.js'
+import { trackSuspiciousActivity } from '../services/suspiciousActivity.services.js'
 import { uploadSingleImage } from '../middlewares/upload.middleware.js'
 import {
     usernameAvailabilityLimiter,
@@ -314,6 +316,7 @@ user_router.put(
 user_router.post(
     '/me/avatar',
     authMiddleware,
+    requireNoRestriction('no_upload_media'),
     uploadLimiter,
     uploadSingleImage('avatar'),
     uploadMyAvatar
@@ -444,6 +447,8 @@ user_router.get(
 user_router.post(
     '/:user_id/follow',
     authMiddleware,
+    requireNoRestriction('no_follow'),
+    trackSuspiciousActivity('mass_following'),
     followUser
 )
 
