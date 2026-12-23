@@ -22,6 +22,9 @@ import { randomUUID } from "node:crypto"
 import jwt from "jsonwebtoken"
 import mongoose from "mongoose"
 import { verifyTurnstileToken } from "./turnstile.services.js"
+import { validateBirthDate } from "../utils/age.util.js"
+import { assertAllowedEmailDomain } from "../utils/emailDomain.util.js"
+import { buildLegalAcceptanceRecord } from "../utils/legal.util.js"
 
 // Expresion regular para validar emails
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -251,9 +254,17 @@ REGISTER
 5. Crea al usuario en DB.
 6. Le envía el mail de verificación.
 */
-async function register(username, email, password, { turnstileToken = null, remoteIp = null } = {}) {
+async function register(username, email, password, { fechaNacimiento = null, acceptedTerms = undefined, turnstileToken = null, remoteIp = null } = {}) {
 
     await verifyTurnstileToken({ token: turnstileToken, remoteIp })
+
+    if (acceptedTerms === false) {
+        throw new ServerError(
+            "Debes aceptar las Bases y Condiciones, Politica de Privacidad y Normas de Comunidad",
+            400,
+            "LEGAL_ACCEPTANCE_REQUIRED"
+        )
+    }
 
     if (
         !username ||
@@ -279,6 +290,11 @@ async function register(username, email, password, { turnstileToken = null, remo
     }
 
     const normalized_email = validateEmail(email)
+    assertAllowedEmailDomain(normalized_email)
+
+    const birthInfo = fechaNacimiento !== null && fechaNacimiento !== undefined
+        ? validateBirthDate(fechaNacimiento)
+        : null
 
     if (password.length < 8) {
         throw new ServerError(
@@ -299,6 +315,7 @@ async function register(username, email, password, { turnstileToken = null, remo
 
     const password_hash = await generateHash(password)
     const generated_username = await generateAvailableUsername(normalized_username)
+    const legalRecord = acceptedTerms === true ? buildLegalAcceptanceRecord() : null
 
     let user_created
     try {
@@ -306,7 +323,12 @@ async function register(username, email, password, { turnstileToken = null, remo
             normalized_username,
             normalized_email,
             password_hash,
-            generated_username
+            generated_username,
+            {
+                fecha_nacimiento: birthInfo?.date || null,
+                legal_acceptance: legalRecord,
+                legal_status: legalRecord ? { state: 'accepted', rejected_at: null, grace_deadline: null } : undefined
+            }
         )
     } catch (error) {
         if (error?.code === 11000) {

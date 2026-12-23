@@ -1,5 +1,6 @@
 import express from 'express'
 import authMiddleware from '../middlewares/auth.middleware.js'
+import { requireLegalNotRejected } from '../middlewares/legal.middleware.js'
 import { requireNoRestriction } from '../middlewares/sanction.middleware.js'
 import { trackSuspiciousActivity } from '../services/suspiciousActivity.services.js'
 import { uploadOptionalSingleImage } from '../middlewares/upload.middleware.js'
@@ -26,6 +27,7 @@ import {
 const conversation_router = express.Router()
 
 conversation_router.use(authMiddleware)
+conversation_router.use(requireLegalNotRejected)
 
 /**
  * @openapi

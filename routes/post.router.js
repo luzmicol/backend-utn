@@ -1,5 +1,6 @@
 import express from 'express'
 import authMiddleware from '../middlewares/auth.middleware.js'
+import { requireLegalNotRejected } from '../middlewares/legal.middleware.js'
 import { requireNoRestriction } from '../middlewares/sanction.middleware.js'
 import { trackSuspiciousActivity } from '../services/suspiciousActivity.services.js'
 import { uploadOptionalPostImages, uploadSingleImage } from '../middlewares/upload.middleware.js'
@@ -39,6 +40,7 @@ import {
 const post_router = express.Router()
 
 post_router.use(authMiddleware)
+post_router.use(requireLegalNotRejected)
 
 /**
  * @openapi

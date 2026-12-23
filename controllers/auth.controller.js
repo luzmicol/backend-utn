@@ -18,9 +18,20 @@ El body puede ser de distintos tipos de dato:
 
 export async function register(request, response) {
 
-    const { username, email, password, turnstile_token, cf_turnstile_response } = request.body || {}
+    const { username, email, password, fecha_nacimiento, accepted_terms, website, turnstile_token, cf_turnstile_response } = request.body || {}
+
+    // Honeypot anti-bot silencioso: un usuario humano nunca completa este campo oculto
+    if (typeof website === 'string' && website.trim().length > 0) {
+        return response.status(400).send({
+            ok: false,
+            status: 400,
+            message: 'Solicitud de registro invalida'
+        })
+    }
 
     const { verification_email_sent } = await auth_service.register(username, email, password, {
+        fechaNacimiento: fecha_nacimiento,
+        acceptedTerms: accepted_terms,
         turnstileToken: turnstile_token || cf_turnstile_response || null,
         remoteIp: request.ip || null
     })

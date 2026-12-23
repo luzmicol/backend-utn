@@ -83,3 +83,16 @@ test('Prueba de carga local aislada (10, 25 y 50 requests concurrentes): p50/p95
         await new Promise((resolve) => server.close(resolve))
     }
 })
+
+import { CURRENT_LEGAL_VERSIONS, buildLegalAcceptanceRecord, hasAcceptedCurrentLegal } from '../utils/legal.util.js'
+
+test('Legal acceptance: registra versiones vigentes y detecta usuarios sin aceptacion actualizada', () => {
+    const record = buildLegalAcceptanceRecord()
+    assert.equal(record.terms_version, CURRENT_LEGAL_VERSIONS.terms)
+    assert.equal(record.privacy_version, CURRENT_LEGAL_VERSIONS.privacy)
+    assert.ok(record.accepted_at instanceof Date)
+
+    assert.equal(hasAcceptedCurrentLegal({ legal_acceptance: record }), true)
+    assert.equal(hasAcceptedCurrentLegal({ legal_acceptance: { terms_version: '0.9.0', privacy_version: '1.0.0', accepted_at: new Date() } }), false)
+    assert.equal(hasAcceptedCurrentLegal({}), false)
+})

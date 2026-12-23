@@ -56,9 +56,24 @@ const userSchema = new mongoose.Schema(
             type: Date,
             default: null
         },
+        fecha_nacimiento: {
+            type: Date,
+            default: null
+        },
         bajo_observacion: {
             type: Boolean,
             default: false
+        },
+        legal_acceptance: {
+            terms_version: { type: String, default: '' },
+            privacy_version: { type: String, default: '' },
+            guidelines_version: { type: String, default: '' },
+            accepted_at: { type: Date, default: null }
+        },
+        legal_status: {
+            state: { type: String, enum: ['accepted', 'pending', 'rejected'], default: 'pending' },
+            rejected_at: { type: Date, default: null },
+            grace_deadline: { type: Date, default: null }
         },
         notas_internas: {
             type: [{
@@ -120,6 +135,7 @@ const userSchema = new mongoose.Schema(
                 delete ret.active_conversation_sessions
                 delete ret.notas_internas
                 delete ret.bajo_observacion
+                delete ret.fecha_nacimiento
                 if (ret.bio === undefined || ret.bio === null) {
                     ret.bio = ''
                 }

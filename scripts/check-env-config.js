@@ -1,20 +1,21 @@
 /**
  * Verifica la presencia de variables de entorno requeridas y opcionales de LOOP
- * sin imprimir ni exponer jamas sus valores.
+ * usando los nombres exactos de config/environment.config.js, sin imprimir jamas sus valores.
  *
  * Uso: node scripts/check-env-config.js
  */
 import 'dotenv/config'
 
 const REQUIRED_VARS = [
-    'MONGO_DB_CONNECTION_STRING',
+    'MONGO_DB_URI',
+    'MONGO_DB_NAME',
     'JWT_SECRET_KEY',
     'URL_FRONTEND'
 ]
 
 const OPTIONAL_GROUPS = [
     { name: 'Upstash Redis / Vercel KV', vars: ['UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'KV_REST_API_URL', 'KV_REST_API_TOKEN'] },
-    { name: 'Email SMTP', vars: ['GMAIL_USERNAME', 'GMAIL_PASSWORD'] },
+    { name: 'Email SMTP (Gmail)', vars: ['GMAIL_USER', 'GMAIL_PASSWORD'] },
     { name: 'Vercel Blob', vars: ['BLOB_READ_WRITE_TOKEN'] },
     { name: 'Cloudinary', vars: ['CLOUDINARY_CLOUD_NAME', 'CLOUDINARY_API_KEY', 'CLOUDINARY_API_SECRET'] },
     { name: 'Cloudflare Turnstile', vars: ['TURNSTILE_SECRET_KEY'] }

@@ -20,6 +20,8 @@ import {
 import { getUserReposts } from '../controllers/repost.controller.js'
 import { getMyBookmarks } from '../controllers/bookmark.controller.js'
 import { blockUser, unblockUser, getBlockedUsers } from '../controllers/block.controller.js'
+import { buildLegalAcceptanceRecord } from '../utils/legal.util.js'
+import User from '../models/user.model.js'
 import authMiddleware from '../middlewares/auth.middleware.js'
 import { requireNoRestriction } from '../middlewares/sanction.middleware.js'
 import { trackSuspiciousActivity } from '../services/suspiciousActivity.services.js'
@@ -179,6 +181,101 @@ user_router.get(
     '/me',
     authMiddleware,
     getMe
+)
+
+user_router.post(
+    '/me/legal-acceptance',
+    authMiddleware,
+    async (request, response, next) => {
+        try {
+            const record = buildLegalAcceptanceRecord()
+            await User.findByIdAndUpdate(request.user.id, {
+                $set: {
+                    legal_acceptance: record,
+                    legal_status: { state: 'accepted', rejected_at: null, grace_deadline: null }
+                }
+            })
+            return response.status(200).send({
+                ok: true,
+                status: 200,
+                message: 'Aceptacion de condiciones legales registrada correctamente',
+                data: { legal_acceptance: record }
+            })
+        } catch (error) {
+            return next(error)
+        }
+    }
+)
+
+user_router.post(
+    '/me/legal-rejection',
+    authMiddleware,
+    async (request, response, next) => {
+        try {
+            const now = new Date()
+            const graceDays = 30
+            const graceDeadline = new Date(now.getTime() + graceDays * 86400000)
+            const legalStatus = { state: 'rejected', rejected_at: now, grace_deadline: graceDeadline }
+            await User.findByIdAndUpdate(request.user.id, { $set: { legal_status: legalStatus } })
+            return response.status(200).send({
+                ok: true,
+                status: 200,
+                message: 'Rechazo registrado. Tenes un plazo de gracia para aceptar las condiciones vigentes o eliminar tu cuenta.',
+                data: { legal_status: legalStatus, grace_days: graceDays }
+            })
+        } catch (error) {
+            return next(error)
+        }
+    }
+)
+
+/**
+ * Eliminacion autogestionada de cuenta (strictly self-only, anti-IDOR).
+ * Requiere frase exacta de confirmacion: "quiero eliminar mi cuenta".
+ * Anonimiza PII, revoca sesiones (token_version) y preserva integridad de auditoria/moderacion.
+ */
+user_router.delete(
+    '/me',
+    authMiddleware,
+    async (request, response, next) => {
+        try {
+            const phrase = typeof request.body?.confirmation_phrase === 'string'
+                ? request.body.confirmation_phrase.trim()
+                : ''
+            if (phrase !== 'quiero eliminar mi cuenta') {
+                return response.status(400).send({
+                    ok: false,
+                    status: 400,
+                    message: 'Debes escribir exactamente "quiero eliminar mi cuenta" para confirmar la eliminacion'
+                })
+            }
+
+            const userId = request.user.id
+            const anonymizedEmail = `deleted_${userId}@deleted.loop.invalid`
+
+            await User.findByIdAndUpdate(userId, {
+                $set: {
+                    activo: false,
+                    nombre: 'Usuario eliminado',
+                    username: null,
+                    email: anonymizedEmail,
+                    avatar_url: '',
+                    bio: '',
+                    fecha_nacimiento: null,
+                    password_reset_jti: null
+                },
+                $inc: { token_version: 1 }
+            })
+
+            return response.status(200).send({
+                ok: true,
+                status: 200,
+                message: 'Tu cuenta fue eliminada y anonimizada correctamente. Todas tus sesiones fueron cerradas.'
+            })
+        } catch (error) {
+            return next(error)
+        }
+    }
 )
 
 /**

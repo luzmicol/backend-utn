@@ -6,12 +6,15 @@ import User from "../models/user.model.js"
 
 class UserRepository {
 
-    async create(nombre, email, password, username) {
+    async create(nombre, email, password, username, extra = {}) {
         const user_created = await User.create({
             nombre: nombre,
             email: email,
             password: password,
-            ...(username ? { username } : {})
+            ...(username ? { username } : {}),
+            ...(extra?.fecha_nacimiento ? { fecha_nacimiento: extra.fecha_nacimiento } : {}),
+            ...(extra?.legal_acceptance ? { legal_acceptance: extra.legal_acceptance } : {}),
+            ...(extra?.legal_status ? { legal_status: extra.legal_status } : {})
         })
         return user_created
     }
@@ -63,7 +66,7 @@ class UserRepository {
     }
 
     async getOwnProfileById(user_id){
-        const result = await User.findOne({ _id: user_id, activo: true }).select('_id nombre username username_last_changed_at email avatar_url bio fecha_creacion activo rol email_verificado')
+        const result = await User.findOne({ _id: user_id, activo: true }).select('_id nombre username username_last_changed_at email avatar_url bio fecha_creacion activo rol email_verificado legal_acceptance legal_status')
         return result
     }
 
