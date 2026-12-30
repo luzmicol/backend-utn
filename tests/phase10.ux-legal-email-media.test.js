@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 
 import auth_service from '../services/auth.services.js'
 import User from '../models/user.model.js'
+import redisClient from '../config/redis.config.js'
+import { resetRegisterCooldownStoreForTests } from '../utils/registerCooldown.util.js'
 import {
     CURRENT_LEGAL_VERSIONS,
     buildLegalAcceptanceRecord,
@@ -11,6 +13,10 @@ import {
 import verificationEmail, { verificationEmailText } from '../utils/email-templates/verification-email.js'
 
 test('Registro: rechaza si falta fecha_nacimiento o si acceptedTerms no es true', async () => {
+    const origRedis = redisClient.isAvailable
+    redisClient.isAvailable = () => false
+    resetRegisterCooldownStoreForTests()
+    try {
     await assert.rejects(
         () => auth_service.register('Usuario Test', 'nuevo@gmail.com', 'Password123', {
             fechaNacimiento: null,
@@ -42,25 +48,29 @@ test('Registro: rechaza si falta fecha_nacimiento o si acceptedTerms no es true'
         }),
         (err) => err.status === 403 && err.code === 'UNDERAGE_16'
     )
+    } finally {
+        redisClient.isAvailable = origRedis
+    }
 })
 
-test('Versionado legal: usuario nuevo con 1.1.0 no requiere re-aceptacion; usuario existente con 1.0.0 si', () => {
-    assert.equal(CURRENT_LEGAL_VERSIONS.terms, '1.1.0')
-    assert.equal(CURRENT_LEGAL_VERSIONS.privacy, '1.1.0')
-    assert.equal(CURRENT_LEGAL_VERSIONS.guidelines, '1.1.0')
+test('Versionado legal: primera publicacion oficial 1.0.0 aceptada no requiere re-aceptacion; borrador interno 1.1.0 o sin aceptacion si', () => {
+    assert.equal(CURRENT_LEGAL_VERSIONS.terms, '1.0.0')
+    assert.equal(CURRENT_LEGAL_VERSIONS.privacy, '1.0.0')
+    assert.equal(CURRENT_LEGAL_VERSIONS.guidelines, '1.0.0')
 
     const newUser = { legal_acceptance: buildLegalAcceptanceRecord() }
     assert.equal(hasAcceptedCurrentLegal(newUser), true)
 
-    const existingUserOldVersion = {
+    const internalDraftUser = {
         legal_acceptance: {
-            terms_version: '1.0.0',
-            privacy_version: '1.0.0',
-            guidelines_version: '1.0.0',
+            terms_version: '1.1.0',
+            privacy_version: '1.1.0',
+            guidelines_version: '1.1.0',
             accepted_at: new Date('2026-01-01T00:00:00Z')
         }
     }
-    assert.equal(hasAcceptedCurrentLegal(existingUserOldVersion), false)
+    assert.equal(hasAcceptedCurrentLegal(internalDraftUser), false)
+    assert.equal(hasAcceptedCurrentLegal({}), false)
 })
 
 test('Privacidad fecha_nacimiento: User.toJSON nunca expone fecha_nacimiento', () => {

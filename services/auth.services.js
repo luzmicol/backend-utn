@@ -25,6 +25,7 @@ import { verifyTurnstileToken } from "./turnstile.services.js"
 import { validateBirthDate } from "../utils/age.util.js"
 import { assertAllowedEmailDomain } from "../utils/emailDomain.util.js"
 import { buildLegalAcceptanceRecord } from "../utils/legal.util.js"
+import { checkRegisterCooldown, recordUnderageRejection } from "../utils/registerCooldown.util.js"
 
 // Expresion regular para validar emails
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -284,6 +285,8 @@ async function register(username, email, password, { fechaNacimiento = null, acc
     const normalized_email = validateEmail(email)
     assertAllowedEmailDomain(normalized_email)
 
+    await checkRegisterCooldown({ email: normalized_email, remoteIp })
+
     if (fechaNacimiento === null || fechaNacimiento === undefined || String(fechaNacimiento).trim() === '') {
         throw new ServerError(
             "La fecha de nacimiento es obligatoria para registrarse",
@@ -292,7 +295,15 @@ async function register(username, email, password, { fechaNacimiento = null, acc
         )
     }
 
-    const birthInfo = validateBirthDate(fechaNacimiento)
+    let birthInfo
+    try {
+        birthInfo = validateBirthDate(fechaNacimiento)
+    } catch (error) {
+        if (error?.code === 'UNDERAGE_16') {
+            await recordUnderageRejection({ email: normalized_email, remoteIp })
+        }
+        throw error
+    }
 
     if (acceptedTerms !== true) {
         throw new ServerError(
@@ -313,9 +324,17 @@ async function register(username, email, password, { fechaNacimiento = null, acc
     const user_already_exist = await user_repository.getByEmail(normalized_email)
 
     if (user_already_exist) {
+        if (!user_already_exist.email_verificado) {
+            throw new ServerError(
+                "Ya existe una cuenta pendiente de verificacion con este correo. Podes reenviar el correo de verificacion.",
+                409,
+                "EMAIL_PENDING_VERIFICATION"
+            )
+        }
         throw new ServerError(
             "Email is already used",
-            400
+            409,
+            "EMAIL_ALREADY_USED"
         )
     }
 
@@ -338,10 +357,12 @@ async function register(username, email, password, { fechaNacimiento = null, acc
         )
     } catch (error) {
         if (error?.code === 11000) {
-            const message = error?.keyPattern?.username
-                ? "Username is already used"
-                : "Email is already used"
-            throw new ServerError(message, 409)
+            const isUsername = Boolean(error?.keyPattern?.username)
+            throw new ServerError(
+                isUsername ? "Username is already used" : "Email is already used",
+                409,
+                isUsername ? "USERNAME_ALREADY_USED" : "EMAIL_ALREADY_USED"
+            )
         }
         throw error
     }
