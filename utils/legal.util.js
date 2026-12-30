@@ -4,9 +4,9 @@
  * para poder identificar usuarios que requieran una nueva aceptacion.
  */
 export const CURRENT_LEGAL_VERSIONS = {
-    terms: '1.0.0',
-    privacy: '1.0.0',
-    guidelines: '1.0.0'
+    terms: '1.1.0',
+    privacy: '1.1.0',
+    guidelines: '1.1.0'
 }
 
 export function buildLegalAcceptanceRecord(date = new Date()) {
@@ -23,6 +23,7 @@ export function hasAcceptedCurrentLegal(user) {
     if (!acc || !acc.accepted_at) return false
     return (
         acc.terms_version === CURRENT_LEGAL_VERSIONS.terms &&
-        acc.privacy_version === CURRENT_LEGAL_VERSIONS.privacy
+        acc.privacy_version === CURRENT_LEGAL_VERSIONS.privacy &&
+        acc.guidelines_version === CURRENT_LEGAL_VERSIONS.guidelines
     )
 }

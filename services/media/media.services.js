@@ -283,7 +283,7 @@ async function getUploadIntentStatus(user_id, upload_id) {
             return await media_upload_intent_repository.updateByUploadId(upload_id, {
                 estado: verified.estado,
                 url: verified.url || intent.url,
-                poster_url: verified.poster_url || intent.poster_url,
+                poster_url: intent.poster_url || verified.poster_url,
                 playback_hls_url: verified.playback_hls_url || intent.playback_hls_url,
                 width: verified.width ?? intent.width,
                 height: verified.height ?? intent.height,

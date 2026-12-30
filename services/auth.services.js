@@ -11,7 +11,7 @@ Aqui no existe request ni response, solo entra un dato, se trabaja y sale un dat
 import ENVIRONMENT from "../config/environment.config.js"
 import user_repository from "../repositories/user.repository.js"
 import mailer_transporter from "../config/mailer.config.js"
-import verificationEmail from "../utils/email-templates/verification-email.js"
+import verificationEmail, { verificationEmailText } from "../utils/email-templates/verification-email.js"
 import passwordResetEmail from "../utils/email-templates/password-reset-email.js"
 import { LOOP_EMAIL_LOGO_ATTACHMENT, LOOP_EMAIL_LOGO_CID } from "../utils/email-templates/loop-email-layout.js"
 import { compareHash, generateHash } from "../utils/bcrypt.util.js"
@@ -185,7 +185,7 @@ async function sendVerificationEmail(user) {
             to: user.email,
             subject: "LOOP — Verifica tu cuenta",
             html: verificationEmail(verification_link, { logoUrl: logo_url }),
-            text: `Hola,\n\nPara confirmar tu correo y activar tu cuenta en LOOP, abr\u00ed el siguiente enlace (vence en 24 horas):\n${verification_link}\n\nSi no creaste esta cuenta, pod\u00e9s ignorar este correo.`,
+            text: verificationEmailText(verification_link),
             ...(usePublicLogo ? {} : { attachments: [LOOP_EMAIL_LOGO_ATTACHMENT] })
         },
         usePublicLogo ? "https" : "cid"
@@ -254,17 +254,9 @@ REGISTER
 5. Crea al usuario en DB.
 6. Le envía el mail de verificación.
 */
-async function register(username, email, password, { fechaNacimiento = null, acceptedTerms = undefined, turnstileToken = null, remoteIp = null } = {}) {
+async function register(username, email, password, { fechaNacimiento = null, acceptedTerms = false, turnstileToken = null, remoteIp = null } = {}) {
 
     await verifyTurnstileToken({ token: turnstileToken, remoteIp })
-
-    if (acceptedTerms === false) {
-        throw new ServerError(
-            "Debes aceptar las Bases y Condiciones, Politica de Privacidad y Normas de Comunidad",
-            400,
-            "LEGAL_ACCEPTANCE_REQUIRED"
-        )
-    }
 
     if (
         !username ||
@@ -292,9 +284,23 @@ async function register(username, email, password, { fechaNacimiento = null, acc
     const normalized_email = validateEmail(email)
     assertAllowedEmailDomain(normalized_email)
 
-    const birthInfo = fechaNacimiento !== null && fechaNacimiento !== undefined
-        ? validateBirthDate(fechaNacimiento)
-        : null
+    if (fechaNacimiento === null || fechaNacimiento === undefined || String(fechaNacimiento).trim() === '') {
+        throw new ServerError(
+            "La fecha de nacimiento es obligatoria para registrarse",
+            400,
+            "BIRTHDATE_REQUIRED"
+        )
+    }
+
+    const birthInfo = validateBirthDate(fechaNacimiento)
+
+    if (acceptedTerms !== true) {
+        throw new ServerError(
+            "Debes aceptar las Bases y Condiciones, Politica de Privacidad y Normas de Comunidad",
+            400,
+            "LEGAL_ACCEPTANCE_REQUIRED"
+        )
+    }
 
     if (password.length < 8) {
         throw new ServerError(
@@ -315,7 +321,7 @@ async function register(username, email, password, { fechaNacimiento = null, acc
 
     const password_hash = await generateHash(password)
     const generated_username = await generateAvailableUsername(normalized_username)
-    const legalRecord = acceptedTerms === true ? buildLegalAcceptanceRecord() : null
+    const legalRecord = buildLegalAcceptanceRecord()
 
     let user_created
     try {
@@ -325,9 +331,9 @@ async function register(username, email, password, { fechaNacimiento = null, acc
             password_hash,
             generated_username,
             {
-                fecha_nacimiento: birthInfo?.date || null,
+                fecha_nacimiento: birthInfo.date,
                 legal_acceptance: legalRecord,
-                legal_status: legalRecord ? { state: 'accepted', rejected_at: null, grace_deadline: null } : undefined
+                legal_status: { state: 'accepted', rejected_at: null, grace_deadline: null }
             }
         )
     } catch (error) {

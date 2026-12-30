@@ -1,4 +1,5 @@
 import user_service from "../services/user.services.js"
+import { CURRENT_LEGAL_VERSIONS, hasAcceptedCurrentLegal } from "../utils/legal.util.js"
 
 export async function getUsers(request, response) {
     const { page, limit, q } = request.query || {}
@@ -33,12 +34,17 @@ export async function searchUsers(request, response) {
 
 export async function getMe(request, response) {
     const user = await user_service.getOwnProfile(request.user.id)
+    const userObj = typeof user?.toJSON === 'function' ? user.toJSON() : user
     return response.status(200).send({
         message: "Get authenticated user profile successfully",
         status: 200,
         ok: true,
         data: {
-            user: user
+            user: {
+                ...userObj,
+                current_legal_versions: CURRENT_LEGAL_VERSIONS,
+                needs_legal_acceptance: !hasAcceptedCurrentLegal(userObj)
+            }
         }
     })
 }

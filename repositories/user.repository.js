@@ -128,7 +128,7 @@ class UserRepository {
                 username_last_changed_at: new Date()
             },
             { returnDocument: 'after' }
-        ).select('_id nombre username username_last_changed_at email avatar_url bio fecha_creacion activo email_verificado')
+        ).select('_id nombre username username_last_changed_at email avatar_url bio fecha_creacion activo rol email_verificado legal_acceptance legal_status')
     }
 
     async getByCreationDate(min_date, max_date){
@@ -198,7 +198,7 @@ class UserRepository {
             user_id,
             data,
             { returnDocument: 'after' }
-        ).select('_id nombre username username_last_changed_at email avatar_url bio fecha_creacion activo email_verificado')
+        ).select('_id nombre username username_last_changed_at email avatar_url bio fecha_creacion activo rol email_verificado legal_acceptance legal_status')
 
         return result
     }
