@@ -1,7 +1,7 @@
 import mongoose from "mongoose"
 import repost_repository from "../repositories/repost.repository.js"
-import bookmark_repository from "../repositories/bookmark.repository.js"
 import post_repository from "../repositories/post.repository.js"
+import { enrichPostsWithEngagement } from "./post.services.js"
 import notification_service from "./notification.services.js"
 import block_service from "./block.services.js"
 import ServerError from "../utils/error.util.js"
@@ -119,26 +119,15 @@ async function getUserReposts(target_user_id, requester_id = null, { page, limit
         return !blockedSet.has(authorId)
     })
 
-    const postIds = validReposts.map(item => item.fk_id_publicacion._id)
-    const bookmarkedPostIds = requester_id && postIds.length > 0
-        ? await bookmark_repository.getBookmarkedPostIdsByUser(requester_id, postIds)
-        : new Set()
+    const rawPosts = validReposts.map((item) => item.fk_id_publicacion)
+    const enrichedPosts = await enrichPostsWithEngagement(rawPosts, requester_id)
 
-    return validReposts.map(item => {
-        const plainPost = typeof item.fk_id_publicacion.toObject === 'function'
-            ? item.fk_id_publicacion.toObject()
-            : { ...item.fk_id_publicacion }
-
-        return {
-            _id: item._id,
-            fecha_repost: item.fecha_creacion,
-            reposted_by: item.fk_id_usuario,
-            post: {
-                ...plainPost,
-                is_bookmarked: bookmarkedPostIds.has(String(plainPost._id))
-            }
-        }
-    })
+    return validReposts.map((item, idx) => ({
+        _id: item._id,
+        fecha_repost: item.fecha_creacion,
+        reposted_by: item.fk_id_usuario,
+        post: enrichedPosts[idx]
+    }))
 }
 
 const repost_service = {

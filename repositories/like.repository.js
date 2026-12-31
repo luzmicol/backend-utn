@@ -1,4 +1,13 @@
+import mongoose from "mongoose"
 import Like from "../models/like.model.js"
+
+function normalizeObjectIds(ids) {
+    return (ids || []).map((id) =>
+        typeof id === 'string' && mongoose.Types.ObjectId.isValid(id)
+            ? new mongoose.Types.ObjectId(id)
+            : id
+    )
+}
 
 class LikeRepository {
     async create(user_id, post_id) {
@@ -41,20 +50,36 @@ class LikeRepository {
         })
     }
 
+    async getLikedPostIdsByUser(user_id, post_ids) {
+        if (!user_id || !Array.isArray(post_ids) || post_ids.length === 0) {
+            return new Set()
+        }
+        const normalizedIds = normalizeObjectIds(post_ids)
+        const docs = await Like.find({
+            fk_id_usuario: user_id,
+            fk_id_publicacion: { $in: normalizedIds }
+        })
+            .select('fk_id_publicacion')
+            .lean()
+        return new Set(docs.map((item) => String(item.fk_id_publicacion)))
+    }
+
     async getSummaryByPostIds(post_ids, user_id = null) {
         const summaryMap = new Map()
         if (!Array.isArray(post_ids) || post_ids.length === 0) {
             return summaryMap
         }
 
+        const normalizedIds = normalizeObjectIds(post_ids)
+
         const [counts, userLikes] = await Promise.all([
             Like.aggregate([
-                { $match: { fk_id_publicacion: { $in: post_ids } } },
+                { $match: { fk_id_publicacion: { $in: normalizedIds } } },
                 { $group: { _id: "$fk_id_publicacion", likes_count: { $sum: 1 } } }
             ]),
             user_id
                 ? Like.find({
-                    fk_id_publicacion: { $in: post_ids },
+                    fk_id_publicacion: { $in: normalizedIds },
                     fk_id_usuario: user_id
                 })
                     .select('fk_id_publicacion')

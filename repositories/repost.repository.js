@@ -1,5 +1,14 @@
+import mongoose from "mongoose"
 import Repost from "../models/repost.model.js"
 import User from "../models/user.model.js"
+
+function normalizeObjectIds(ids) {
+    return (ids || []).map((id) =>
+        typeof id === 'string' && mongoose.Types.ObjectId.isValid(id)
+            ? new mongoose.Types.ObjectId(id)
+            : id
+    )
+}
 
 class RepostRepository {
     async create(user_id, post_id) {
@@ -75,15 +84,31 @@ class RepostRepository {
         })
     }
 
+    async getRepostedPostIdsByUser(user_id, post_ids) {
+        if (!user_id || !Array.isArray(post_ids) || post_ids.length === 0) {
+            return new Set()
+        }
+        const normalizedIds = normalizeObjectIds(post_ids)
+        const docs = await Repost.find({
+            fk_id_usuario: user_id,
+            fk_id_publicacion: { $in: normalizedIds }
+        })
+            .select('fk_id_publicacion')
+            .lean()
+        return new Set(docs.map((item) => String(item.fk_id_publicacion)))
+    }
+
     async getSummaryByPostIds(post_ids, user_id = null) {
         const summaryMap = new Map()
         if (!Array.isArray(post_ids) || post_ids.length === 0) {
             return summaryMap
         }
 
+        const normalizedIds = normalizeObjectIds(post_ids)
+
         const [grouped, userReposts] = await Promise.all([
             Repost.aggregate([
-                { $match: { fk_id_publicacion: { $in: post_ids } } },
+                { $match: { fk_id_publicacion: { $in: normalizedIds } } },
                 { $sort: { fecha_creacion: -1 } },
                 {
                     $group: {
@@ -95,7 +120,7 @@ class RepostRepository {
             ]),
             user_id
                 ? Repost.find({
-                    fk_id_publicacion: { $in: post_ids },
+                    fk_id_publicacion: { $in: normalizedIds },
                     fk_id_usuario: user_id
                 })
                     .select('fk_id_publicacion')

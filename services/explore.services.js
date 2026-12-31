@@ -1,7 +1,11 @@
 import User from "../models/user.model.js"
 import explore_repository from "../repositories/explore.repository.js"
 import follow_repository from "../repositories/follow.repository.js"
+import like_repository from "../repositories/like.repository.js"
+import repost_repository from "../repositories/repost.repository.js"
+import bookmark_repository from "../repositories/bookmark.repository.js"
 import block_service from "./block.services.js"
+import { enrichPostsWithEngagement } from "./post.services.js"
 import redisClient from "../config/redis.config.js"
 
 const TRENDING_WINDOW_DAYS = 7
@@ -105,6 +109,39 @@ async function filterBlockedPosts(result, requester_id) {
     }
 }
 
+async function personalizeTrendingPosts(result, requester_id) {
+    const filtered = await filterBlockedPosts(result, requester_id)
+    if (!requester_id || !Array.isArray(filtered?.posts) || filtered.posts.length === 0) {
+        return filtered
+    }
+
+    const postIds = filtered.posts.map((post) => post._id).filter(Boolean)
+    if (postIds.length === 0) return filtered
+
+    const [likedSet, repostedSet, bookmarkedSet] = await Promise.all([
+        like_repository.getLikedPostIdsByUser(requester_id, postIds),
+        repost_repository.getRepostedPostIdsByUser(requester_id, postIds),
+        bookmark_repository.getBookmarkedPostIdsByUser(requester_id, postIds)
+    ])
+
+    // Nunca mutar el objeto cacheado globalmente; construir copias con estado personal aislado
+    return {
+        ...filtered,
+        posts: filtered.posts.map((post) => {
+            const plain = typeof post?.toObject === 'function' ? post.toObject() : { ...post }
+            const key = String(plain._id)
+            return {
+                ...plain,
+                likes_count: plain.likes_count ?? 0,
+                reposts_count: plain.reposts_count ?? 0,
+                liked_by_me: likedSet.has(key),
+                reposted_by_me: repostedSet.has(key),
+                is_bookmarked: bookmarkedSet.has(key)
+            }
+        })
+    }
+}
+
 async function getTrendingPosts({ page = 1, limit = DEFAULT_TRENDING_LIMIT, requester_id = null } = {}) {
     const parsedPage = Number.parseInt(page, 10)
     const safePage = Number.isFinite(parsedPage) && parsedPage >= 1 ? parsedPage : 1
@@ -124,7 +161,7 @@ async function getTrendingPosts({ page = 1, limit = DEFAULT_TRENDING_LIMIT, requ
             try {
                 const parsed = JSON.parse(redisRes.value)
                 setCachedTrending(cacheKey, parsed)
-                return await filterBlockedPosts(parsed, requester_id)
+                return await personalizeTrendingPosts(parsed, requester_id)
             } catch {
                 // Si el payload estuviera corrupto, recomputar
             }
@@ -133,13 +170,13 @@ async function getTrendingPosts({ page = 1, limit = DEFAULT_TRENDING_LIMIT, requ
         if (!redisRes.ok) {
             const localFallback = getCachedTrending(cacheKey)
             if (localFallback) {
-                return await filterBlockedPosts(localFallback, requester_id)
+                return await personalizeTrendingPosts(localFallback, requester_id)
             }
         }
     } else {
         const cached = getCachedTrending(cacheKey)
         if (cached) {
-            return await filterBlockedPosts(cached, requester_id)
+            return await personalizeTrendingPosts(cached, requester_id)
         }
     }
 
@@ -171,7 +208,7 @@ async function getTrendingPosts({ page = 1, limit = DEFAULT_TRENDING_LIMIT, requ
     }
 
     const result = await pending
-    return await filterBlockedPosts(result, requester_id)
+    return await personalizeTrendingPosts(result, requester_id)
 }
 
 async function getForYouPosts(requester_id, { page = 1, limit = DEFAULT_FOR_YOU_LIMIT } = {}) {
@@ -193,13 +230,19 @@ async function getForYouPosts(requester_id, { page = 1, limit = DEFAULT_FOR_YOU_
         .filter((m) => m?.usuario && m.mute_posts !== false)
         .map((m) => String(m.usuario))
 
-    return await explore_repository.getForYouPosts({
+    const { posts, pagination } = await explore_repository.getForYouPosts({
         exclude_user_id: requester_id,
         followed_user_ids,
         blocked_user_ids: [...new Set([...blockedSet, ...mutedPostIds])],
         page: safePage,
         limit: safeLimit
     })
+
+    const enriched_posts = await enrichPostsWithEngagement(posts, requester_id)
+    return {
+        posts: enriched_posts,
+        pagination
+    }
 }
 
 const explore_service = {

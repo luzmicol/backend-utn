@@ -229,7 +229,7 @@ async function create(user_id, contenido, community_id, filesInput = null, { upl
     }
 }
 
-async function enrichPostsWithEngagement(posts, requester_id = null) {
+export async function enrichPostsWithEngagement(posts, requester_id = null) {
     if (!Array.isArray(posts) || posts.length === 0) {
         return []
     }
@@ -368,15 +368,8 @@ async function getById(post_id, requester_id = null, requester_rol = 'user') {
         await block_service.assertNotBlocked(requester_id, authorId, "Publicacion no encontrada", 404)
     }
 
-    const plain = typeof post.toObject === 'function' ? post.toObject() : { ...post }
-    const bookmarkedPostIds = requester_id
-        ? await bookmark_repository.getBookmarkedPostIdsByUser(requester_id, [plain._id])
-        : new Set()
-
-    return {
-        ...plain,
-        is_bookmarked: bookmarkedPostIds.has(String(plain._id))
-    }
+    const [enriched] = await enrichPostsWithEngagement([post], requester_id)
+    return enriched
 }
 
 async function update(
