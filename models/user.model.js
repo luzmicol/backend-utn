@@ -49,6 +49,11 @@ const userSchema = new mongoose.Schema(
             type: Boolean,
             default: true
         },
+        inactivation_reason: {
+            type: String,
+            enum: [null, 'temp_suspension', 'perm_suspension', 'admin_deactivation', 'self_deleted'],
+            default: null
+        },
         rol: {
             type: String,
             enum: ['user', 'community_moderator', 'analyst', 'junior_moderator', 'moderator', 'admin', 'superadmin'],
@@ -76,6 +81,28 @@ const userSchema = new mongoose.Schema(
             state: { type: String, enum: ['accepted', 'pending', 'rejected'], default: 'pending' },
             rejected_at: { type: Date, default: null },
             grace_deadline: { type: Date, default: null }
+        },
+        dm_privacy: {
+            type: String,
+            enum: ['all', 'following', 'none'],
+            default: 'all'
+        },
+        notification_preferences: {
+            likes: { type: Boolean, default: true },
+            comments: { type: Boolean, default: true },
+            mentions: { type: Boolean, default: true },
+            follows: { type: Boolean, default: true },
+            messages: { type: Boolean, default: true },
+            reposts: { type: Boolean, default: true }
+        },
+        muted_users: {
+            type: [{
+                usuario: { type: mongoose.Schema.Types.ObjectId, ref: 'Usuario', required: true },
+                mute_posts: { type: Boolean, default: true },
+                mute_notifications: { type: Boolean, default: true },
+                fecha: { type: Date, default: Date.now }
+            }],
+            default: []
         },
         notas_internas: {
             type: [{
@@ -138,6 +165,7 @@ const userSchema = new mongoose.Schema(
                 delete ret.notas_internas
                 delete ret.bajo_observacion
                 delete ret.fecha_nacimiento
+                delete ret.inactivation_reason
                 if (ret.bio === undefined || ret.bio === null) {
                     ret.bio = ''
                 }

@@ -72,6 +72,25 @@ export async function getAll(request, response) {
     })
 }
 
+export async function searchPosts(request, response) {
+    const { q = '', page, limit } = request.query || {}
+    const { posts, pagination } = await post_service.searchPosts(request.user?.id || null, {
+        q,
+        page,
+        limit
+    })
+
+    return response.status(200).send({
+        ok: true,
+        status: 200,
+        message: "Resultados de busqueda de publicaciones",
+        data: {
+            posts,
+            pagination
+        }
+    })
+}
+
 export async function getById(request, response) {
     const { post_id } = request.params
 

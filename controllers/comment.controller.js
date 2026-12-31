@@ -24,7 +24,11 @@ export async function getComments(request, response) {
     const { post_id } = request.params
     const { page, limit } = request.query
 
-    const comments = await comment_service.getCommentsByPost(post_id, { page, limit })
+    const comments = await comment_service.getCommentsByPost(post_id, {
+        page,
+        limit,
+        requester_id: request.user?.id || null
+    })
 
     return response.status(200).send({
         ok: true,

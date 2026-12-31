@@ -1,5 +1,8 @@
 import Sanction from '../models/sanction.model.js'
+import User from '../models/user.model.js'
 import ServerError from '../utils/error.util.js'
+
+const DELETED_EMAIL_REGEX = /@deleted\.loop\.invalid$/i
 
 const RESTRICTION_MESSAGES = {
     no_post: 'Tu cuenta tiene una restriccion activa que impide crear publicaciones',
@@ -13,11 +16,12 @@ const RESTRICTION_MESSAGES = {
 }
 
 /**
- * Expira de forma idempotente las sanciones temporales vencidas de un usuario.
+ * Expira de forma idempotente las sanciones temporales vencidas de un usuario
+ * y reactiva la cuenta si ya no posee ninguna suspension activa (sin reactivar cuentas anonimizadas/eliminadas).
  * Disenado para entornos serverless (Vercel) sin depender de cron jobs residentes.
  */
 export async function expireUserSanctions(userId, now = new Date()) {
-    await Sanction.updateMany(
+    const result = await Sanction.updateMany(
         {
             fk_id_usuario: userId,
             estado: 'active',
@@ -35,6 +39,59 @@ export async function expireUserSanctions(userId, now = new Date()) {
             }
         }
     )
+
+    const expiredCount = result?.modifiedCount ?? 0
+    if (expiredCount > 0) {
+        const remainingSuspension = await Sanction.findOne({
+            fk_id_usuario: userId,
+            estado: 'active',
+            tipo: { $in: ['temp_suspension', 'perm_suspension'] },
+            $or: [
+                { fecha_vencimiento: null },
+                { fecha_vencimiento: { $gt: now } }
+            ]
+        })
+            .select('_id')
+            .lean()
+
+        if (!remainingSuspension) {
+            // Reactiva la cuenta UNICAMENTE si la causa de inactivacion fue exclusivamente
+            // una suspension temporal (nunca levanta admin_deactivation, perm_suspension ni self_deleted).
+            await User.updateOne(
+                {
+                    _id: userId,
+                    activo: false,
+                    inactivation_reason: 'temp_suspension',
+                    email: { $not: DELETED_EMAIL_REGEX }
+                },
+                { $set: { activo: true, inactivation_reason: null } }
+            )
+        }
+    }
+
+    return { expiredCount }
+}
+
+/**
+ * Verifica si un usuario tiene una suspension temporal o permanente activa.
+ * Expira primero sanciones vencidas (y reactiva la cuenta si correspondia).
+ */
+export async function getActiveSuspension(userId, now = new Date()) {
+    await expireUserSanctions(userId, now)
+
+    const activeSuspension = await Sanction.findOne({
+        fk_id_usuario: userId,
+        estado: 'active',
+        tipo: { $in: ['temp_suspension', 'perm_suspension'] },
+        $or: [
+            { fecha_vencimiento: null },
+            { fecha_vencimiento: { $gt: now } }
+        ]
+    })
+        .select('_id tipo motivo fecha_vencimiento apelable')
+        .lean()
+
+    return activeSuspension || null
 }
 
 /**

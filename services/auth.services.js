@@ -26,6 +26,8 @@ import { validateBirthDate } from "../utils/age.util.js"
 import { assertAllowedEmailDomain } from "../utils/emailDomain.util.js"
 import { buildLegalAcceptanceRecord } from "../utils/legal.util.js"
 import { checkRegisterCooldown, recordUnderageRejection } from "../utils/registerCooldown.util.js"
+import { getActiveSuspension } from "../middlewares/sanction.middleware.js"
+import { disconnectUserSockets } from "../config/socket.config.js"
 
 // Expresion regular para validar emails
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -434,11 +436,59 @@ async function login(email, password) {
         )
     }
 
+    let activeSuspension = null
     if (!user.activo) {
-        throw new ServerError(
-            "User account is disabled",
-            403
-        )
+        if (user.inactivation_reason === 'admin_deactivation' || user.inactivation_reason === 'self_deleted') {
+            throw new ServerError(
+                "User account is disabled",
+                403
+            )
+        }
+
+        activeSuspension = await getActiveSuspension(user._id)
+        if (!activeSuspension) {
+            // Reconsultar por si una suspension temporal vencida acaba de expirar y reactivar la cuenta
+            const refreshed = await user_repository.getAuthStatusById(user._id)
+            if (!refreshed?.activo) {
+                throw new ServerError(
+                    "User account is disabled",
+                    403
+                )
+            }
+        } else if (!activeSuspension.apelable) {
+            throw new ServerError(
+                "Tu cuenta se encuentra suspendida y no admite apelacion",
+                403,
+                "ACCOUNT_SUSPENDED"
+            )
+        } else {
+            const appeal_token = jwt.sign(
+                {
+                    id: user._id,
+                    name: user.nombre,
+                    email: user.email,
+                    tv: typeof user.token_version === 'number' ? user.token_version : 0,
+                    scope: 'appeal_only'
+                },
+                ENVIRONMENT.JWT_SECRET_KEY,
+                {
+                    expiresIn: "6h"
+                }
+            )
+
+            return {
+                authentication_token: appeal_token,
+                suspended: true,
+                appeal_only: true,
+                sanction: {
+                    id: String(activeSuspension._id),
+                    tipo: activeSuspension.tipo,
+                    motivo: activeSuspension.motivo,
+                    fecha_vencimiento: activeSuspension.fecha_vencimiento,
+                    apelable: true
+                }
+            }
+        }
     }
 
     const authentication_token = jwt.sign(
@@ -711,6 +761,8 @@ async function resetPassword(reset_token, password) {
         )
     }
 
+    disconnectUserSockets(user._id, 'PASSWORD_RESET')
+
     return {
         message: "Password updated successfully"
     }
@@ -725,6 +777,8 @@ async function logoutAllSessions(user_id) {
     if (!updated) {
         throw new ServerError("User not found", 404)
     }
+
+    disconnectUserSockets(user_id, 'SESSION_REVOKED')
 
     return {
         message: "All active sessions have been revoked"

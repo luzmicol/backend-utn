@@ -21,15 +21,16 @@ export async function create(request, response) {
 }
 
 export async function getAll(request, response) {
-    const { page, limit } = request.query
-    const communities = await community_service.getAll({ page, limit })
+    const { q = '', page, limit } = request.query || {}
+    const { communities, pagination } = await community_service.getAll({ q, page, limit })
 
     return response.status(200).send({
         ok: true,
         status: 200,
         message: "Comunidades obtenidas correctamente",
         data: {
-            communities: communities
+            communities,
+            pagination
         }
     })
 }

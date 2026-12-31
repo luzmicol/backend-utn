@@ -3,6 +3,7 @@ import repost_repository from "../repositories/repost.repository.js"
 import bookmark_repository from "../repositories/bookmark.repository.js"
 import post_repository from "../repositories/post.repository.js"
 import notification_service from "./notification.services.js"
+import block_service from "./block.services.js"
 import ServerError from "../utils/error.util.js"
 
 async function validateActivePost(post_id) {
@@ -21,6 +22,8 @@ async function validateActivePost(post_id) {
 
 async function repostPost(post_id, user_id) {
     const post = await validateActivePost(post_id)
+    const postAuthorId = post.fk_id_usuario?._id || post.fk_id_usuario
+    await block_service.assertNotBlocked(user_id, postAuthorId, "No puedes interactuar con esta publicacion", 403)
 
     const existing_repost = await repost_repository.getByUserAndPost(user_id, post_id)
 
@@ -80,7 +83,9 @@ async function unrepostPost(post_id, user_id) {
 }
 
 async function getPostRepostsInfo(post_id, user_id) {
-    await validateActivePost(post_id)
+    const post = await validateActivePost(post_id)
+    const postAuthorId = post.fk_id_usuario?._id || post.fk_id_usuario
+    await block_service.assertNotBlocked(user_id, postAuthorId, "Publicacion no encontrada", 404)
 
     const [reposts_count, existing_repost, latest_repost] = await Promise.all([
         repost_repository.countByPostId(post_id),
@@ -100,8 +105,19 @@ async function getUserReposts(target_user_id, requester_id = null, { page, limit
         throw new ServerError("User id invalido", 400)
     }
 
-    const reposts = await repost_repository.getByUserId(target_user_id, { page, limit })
-    const validReposts = reposts.filter(item => item.fk_id_publicacion)
+    if (requester_id && String(requester_id) !== String(target_user_id)) {
+        await block_service.assertNotBlocked(requester_id, target_user_id, "Publicaciones no disponibles", 404)
+    }
+
+    const [reposts, blockedSet] = await Promise.all([
+        repost_repository.getByUserId(target_user_id, { page, limit }),
+        requester_id ? block_service.getBlockedIdSet(requester_id) : Promise.resolve(new Set())
+    ])
+    const validReposts = reposts.filter((item) => {
+        if (!item.fk_id_publicacion) return false
+        const authorId = String(item.fk_id_publicacion.fk_id_usuario?._id || item.fk_id_publicacion.fk_id_usuario || '')
+        return !blockedSet.has(authorId)
+    })
 
     const postIds = validReposts.map(item => item.fk_id_publicacion._id)
     const bookmarkedPostIds = requester_id && postIds.length > 0

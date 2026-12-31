@@ -1,9 +1,10 @@
 import mongoose from 'mongoose'
-import Sanction, { SANCTION_TYPES, SANCTION_RESTRICTIONS } from '../models/sanction.model.js'
+import Sanction, { SANCTION_TYPES, SANCTION_RESTRICTIONS, SANCTION_STATUSES } from '../models/sanction.model.js'
 import User from '../models/user.model.js'
 import ModerationLog from '../models/moderationLog.model.js'
 import user_repository from '../repositories/user.repository.js'
 import { expireUserSanctions } from '../middlewares/sanction.middleware.js'
+import { disconnectUserSockets } from '../config/socket.config.js'
 import { PERMISSIONS, hasPermission, canActOnRole } from '../utils/permissions.util.js'
 import ServerError from '../utils/error.util.js'
 
@@ -121,12 +122,24 @@ export async function issueSanction(actor, payload = {}) {
         }]
     })
 
-    // Si es suspension temporal o permanente, desactivar cuenta e invalidar sesiones via token_version
+    // Si es suspension temporal o permanente, desactivar cuenta, invalidar sesiones y desconectar sockets.
+    // Preserva inactivation_reason de mayor severidad (self_deleted, admin_deactivation, perm_suspension).
     if (tipo === 'temp_suspension' || tipo === 'perm_suspension') {
+        const currentReason = target.inactivation_reason || null
+        let nextReason = tipo
+        if (currentReason === 'self_deleted') {
+            nextReason = 'self_deleted'
+        } else if (currentReason === 'admin_deactivation' && tipo === 'temp_suspension') {
+            nextReason = 'admin_deactivation'
+        } else if (currentReason === 'perm_suspension' && tipo === 'temp_suspension') {
+            nextReason = 'perm_suspension'
+        }
+
         await User.findByIdAndUpdate(fk_id_usuario, {
-            $set: { activo: false },
+            $set: { activo: false, inactivation_reason: nextReason },
             $inc: { token_version: 1 }
         })
+        disconnectUserSockets(fk_id_usuario, 'ACCOUNT_SUSPENDED')
     }
 
     await recordAuditEntry({
@@ -179,7 +192,8 @@ export async function revokeSanction(sanctionId, actor, motivo = '') {
     })
     await sanction.save()
 
-    // Si era suspension, reactivar cuenta si no tiene otra suspension activa
+    // Si era suspension, reactivar cuenta solo si no tiene otra suspension activa
+    // y no fue desactivada administrativamente ni eliminada por el usuario
     if (sanction.tipo === 'temp_suspension' || sanction.tipo === 'perm_suspension') {
         const otherSuspension = await Sanction.exists({
             _id: { $ne: sanction._id },
@@ -188,7 +202,13 @@ export async function revokeSanction(sanctionId, actor, motivo = '') {
             tipo: { $in: ['temp_suspension', 'perm_suspension'] }
         })
         if (!otherSuspension) {
-            await User.findByIdAndUpdate(sanction.fk_id_usuario, { $set: { activo: true } })
+            await User.updateOne(
+                {
+                    _id: sanction.fk_id_usuario,
+                    inactivation_reason: { $in: ['temp_suspension', 'perm_suspension', null] }
+                },
+                { $set: { activo: true, inactivation_reason: null } }
+            )
         }
     }
 
@@ -220,9 +240,9 @@ export async function listSanctions({ estado = null, tipo = null, fk_id_usuario 
     )
 
     const filter = {}
-    if (estado) filter.estado = estado
-    if (tipo) filter.tipo = tipo
-    if (fk_id_usuario && mongoose.Types.ObjectId.isValid(fk_id_usuario)) {
+    if (typeof estado === 'string' && SANCTION_STATUSES.includes(estado)) filter.estado = estado
+    if (typeof tipo === 'string' && SANCTION_TYPES.includes(tipo)) filter.tipo = tipo
+    if (typeof fk_id_usuario === 'string' && mongoose.Types.ObjectId.isValid(fk_id_usuario)) {
         filter.fk_id_usuario = fk_id_usuario
     }
 

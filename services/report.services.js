@@ -9,6 +9,7 @@ import Post from '../models/post.model.js'
 import Comment from '../models/comment.model.js'
 import Community from '../models/community.model.js'
 import Message from '../models/message.model.js'
+import Conversation from '../models/conversation.model.js'
 import report_repository from '../repositories/report.repository.js'
 import moderation_log_repository from '../repositories/moderationLog.repository.js'
 import user_repository from '../repositories/user.repository.js'
@@ -16,6 +17,8 @@ import post_repository from '../repositories/post.repository.js'
 import comment_repository from '../repositories/comment.repository.js'
 import notification_service from './notification.services.js'
 import { invalidateTrendingCache } from './explore.services.js'
+import { disconnectUserSockets } from '../config/socket.config.js'
+import { ROLES, STAFF_ROLES, PERMISSIONS, hasPermission, canActOnRole } from '../utils/permissions.util.js'
 import ServerError from '../utils/error.util.js'
 
 const REASON_LABELS_ES = {
@@ -42,18 +45,38 @@ const RESOURCE_LABELS_ES = {
     comment: 'Un comentario',
     user: 'El perfil',
     community: 'Una comunidad',
-    message: 'Un mensaje'
+    message: 'Un mensaje',
+    conversation: 'Una conversación'
 }
 
-const VALID_ROLES = ['user', 'moderator', 'admin']
+const VALID_ROLES = ROLES
 
-async function assertTargetExists(tipo_recurso, recurso_id) {
+async function assertTargetExists(tipo_recurso, recurso_id, reporter_id = null) {
     let exists = null
     if (tipo_recurso === 'user') exists = await User.exists({ _id: recurso_id })
     else if (tipo_recurso === 'post') exists = await Post.exists({ _id: recurso_id, activo: true })
     else if (tipo_recurso === 'comment') exists = await Comment.exists({ _id: recurso_id, activo: true })
     else if (tipo_recurso === 'community') exists = await Community.exists({ _id: recurso_id, activa: true })
-    else if (tipo_recurso === 'message') exists = await Message.exists({ _id: recurso_id, activo: true })
+    else if (tipo_recurso === 'message') {
+        const msg = await Message.findOne({ _id: recurso_id, activo: true }).select('_id fk_id_conversacion').lean()
+        if (msg && reporter_id) {
+            const conv = await Conversation.findById(msg.fk_id_conversacion).select('participantes').lean()
+            const isParticipant = conv && (conv.participantes || []).some((p) => String(p) === String(reporter_id))
+            if (!isParticipant) {
+                throw new ServerError('No tienes permisos para denunciar este mensaje', 403)
+            }
+        }
+        exists = msg
+    } else if (tipo_recurso === 'conversation') {
+        const conv = await Conversation.findById(recurso_id).select('_id participantes').lean()
+        if (conv && reporter_id) {
+            const isParticipant = (conv.participantes || []).some((p) => String(p) === String(reporter_id))
+            if (!isParticipant) {
+                throw new ServerError('No tienes permisos para denunciar esta conversacion', 403)
+            }
+        }
+        exists = conv
+    }
 
     if (!exists) {
         throw new ServerError('El recurso denunciado no existe o ya no esta disponible', 404)
@@ -64,7 +87,7 @@ async function recordModerationLog({ actor, accion, tipo_objetivo, objetivo_id, 
     try {
         await moderation_log_repository.create({
             fk_id_actor: actor.id,
-            actor_rol: actor.rol === 'admin' ? 'admin' : 'moderator',
+            actor_rol: actor.rol || 'moderator',
             accion,
             tipo_objetivo,
             objetivo_id,
@@ -94,7 +117,7 @@ async function createReport(reporter_id, { tipo_recurso, recurso_id, motivo, des
         throw new ServerError('No puedes denunciarte a ti mismo', 400)
     }
 
-    await assertTargetExists(tipo_recurso, recurso_id)
+    await assertTargetExists(tipo_recurso, recurso_id, reporter_id)
 
     const safeDescription = typeof descripcion === 'string' ? descripcion.trim().slice(0, 1000) : ''
 
@@ -135,7 +158,7 @@ async function createReport(reporter_id, { tipo_recurso, recurso_id, motivo, des
             const messageText = `${subject} fue denunciado por ${reasonLabel}.`
 
             const moderators = await User.find({
-                rol: { $in: ['moderator', 'admin', 'super_admin', 'trust_safety_analyst', 'community_moderator'] },
+                rol: { $in: [...STAFF_ROLES, 'community_moderator'] },
                 activo: true
             }).select('_id').lean()
 
@@ -288,10 +311,20 @@ async function updateUserRole(target_user_id, actor, rol, motivo = '') {
     if (String(target_user_id) === String(actor.id)) {
         throw new ServerError('No puedes cambiar tu propio rol', 400)
     }
+    if (!hasPermission(actor.rol, PERMISSIONS.MANAGE_ROLES)) {
+        throw new ServerError('No tienes permisos para administrar roles', 403)
+    }
+    if (rol === 'superadmin' && !hasPermission(actor.rol, PERMISSIONS.MANAGE_SUPERADMIN)) {
+        throw new ServerError('Solo un superadministrador puede asignar el rol superadmin', 403)
+    }
 
     const target = await user_repository.getAuthStatusById(target_user_id)
     if (!target) {
         throw new ServerError('Usuario no encontrado', 404)
+    }
+
+    if (!canActOnRole(actor.rol, target.rol || 'user')) {
+        throw new ServerError('No tienes jerarquia suficiente para modificar el rol de este usuario', 403)
     }
 
     if (target.rol === 'admin' && rol !== 'admin') {
@@ -302,6 +335,7 @@ async function updateUserRole(target_user_id, actor, rol, motivo = '') {
     }
 
     const updated = await user_repository.updateRoleById(target_user_id, rol)
+    disconnectUserSockets(target_user_id, 'ROLE_UPDATED')
 
     await recordModerationLog({
         actor,
@@ -320,18 +354,21 @@ async function revokeUserSessions(target_user_id, actor, motivo = '') {
     if (!mongoose.Types.ObjectId.isValid(target_user_id)) {
         throw new ServerError('User id invalido', 400)
     }
+    if (!hasPermission(actor.rol, PERMISSIONS.REVOKE_SESSIONS)) {
+        throw new ServerError('No tienes permisos para revocar sesiones', 403)
+    }
 
     const target = await user_repository.getAuthStatusById(target_user_id)
     if (!target) {
         throw new ServerError('Usuario no encontrado', 404)
     }
 
-    // Un moderador no puede revocar sesiones de administradores ni de otros moderadores
-    if (actor.rol !== 'admin' && (target.rol === 'admin' || target.rol === 'moderator')) {
+    if (String(target_user_id) !== String(actor.id) && !canActOnRole(actor.rol, target.rol || 'user')) {
         throw new ServerError('No tienes permisos para revocar sesiones de este usuario', 403)
     }
 
     const updated = await user_repository.incrementTokenVersion(target_user_id)
+    disconnectUserSockets(target_user_id, 'SESSION_REVOKED')
 
     await recordModerationLog({
         actor,
@@ -352,13 +389,16 @@ async function deactivateUser(target_user_id, actor, motivo = '') {
     if (String(target_user_id) === String(actor.id)) {
         throw new ServerError('No puedes desactivar tu propia cuenta desde moderacion', 400)
     }
+    if (!hasPermission(actor.rol, PERMISSIONS.ISSUE_PERM_SUSPENSION) && !hasPermission(actor.rol, PERMISSIONS.REACTIVATE_USER)) {
+        throw new ServerError('No tienes permisos para desactivar cuentas', 403)
+    }
 
     const target = await user_repository.getAuthStatusById(target_user_id)
     if (!target) {
         throw new ServerError('Usuario no encontrado', 404)
     }
 
-    if (actor.rol !== 'admin' && (target.rol === 'admin' || target.rol === 'moderator')) {
+    if (!canActOnRole(actor.rol, target.rol || 'user')) {
         throw new ServerError('No tienes permisos para desactivar a este usuario', 403)
     }
 
@@ -370,6 +410,7 @@ async function deactivateUser(target_user_id, actor, motivo = '') {
     }
 
     const updated = await user_repository.deactivateById(target_user_id)
+    disconnectUserSockets(target_user_id, 'ACCOUNT_DEACTIVATED')
 
     await recordModerationLog({
         actor,
@@ -386,6 +427,9 @@ async function deactivateUser(target_user_id, actor, motivo = '') {
 async function reactivateUser(target_user_id, actor, motivo = '') {
     if (!mongoose.Types.ObjectId.isValid(target_user_id)) {
         throw new ServerError('User id invalido', 400)
+    }
+    if (!hasPermission(actor.rol, PERMISSIONS.REACTIVATE_USER)) {
+        throw new ServerError('No tienes permisos para reactivar cuentas', 403)
     }
 
     const updated = await user_repository.reactivateById(target_user_id)

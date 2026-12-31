@@ -7,6 +7,10 @@ import {
     getUsers,
     searchUsers,
     updateMe,
+    updateMyPreferences,
+    getMutedUsers,
+    muteUser,
+    unmuteUser,
     updateMyUsername,
     uploadMyAvatar
 } from '../controllers/user.controller.js'
@@ -22,8 +26,10 @@ import { getMyBookmarks } from '../controllers/bookmark.controller.js'
 import { blockUser, unblockUser, getBlockedUsers } from '../controllers/block.controller.js'
 import { buildLegalAcceptanceRecord } from '../utils/legal.util.js'
 import User from '../models/user.model.js'
-import authMiddleware from '../middlewares/auth.middleware.js'
+import authMiddleware, { authMiddlewareAllowSuspended } from '../middlewares/auth.middleware.js'
+import { requireLegalNotRejected } from '../middlewares/legal.middleware.js'
 import { requireNoRestriction } from '../middlewares/sanction.middleware.js'
+import { disconnectUserSockets } from '../config/socket.config.js'
 import { trackSuspiciousActivity } from '../services/suspiciousActivity.services.js'
 import { uploadSingleImage } from '../middlewares/upload.middleware.js'
 import {
@@ -101,6 +107,7 @@ const user_router = express.Router()
 user_router.get(
     '/',
     authMiddleware,
+    requireLegalNotRejected,
     getUsers
 )
 
@@ -159,6 +166,7 @@ user_router.get(
 user_router.get(
     '/search',
     authMiddleware,
+    requireLegalNotRejected,
     searchExploreLimiter,
     searchUsers
 )
@@ -179,7 +187,7 @@ user_router.get(
  */
 user_router.get(
     '/me',
-    authMiddleware,
+    authMiddlewareAllowSuspended,
     getMe
 )
 
@@ -256,6 +264,7 @@ user_router.delete(
             await User.findByIdAndUpdate(userId, {
                 $set: {
                     activo: false,
+                    inactivation_reason: 'self_deleted',
                     nombre: 'Usuario eliminado',
                     username: null,
                     email: anonymizedEmail,
@@ -266,6 +275,8 @@ user_router.delete(
                 },
                 $inc: { token_version: 1 }
             })
+
+            disconnectUserSockets(userId, 'ACCOUNT_DELETED')
 
             return response.status(200).send({
                 ok: true,
@@ -309,6 +320,7 @@ user_router.delete(
 user_router.get(
     '/me/bookmarks',
     authMiddleware,
+    requireLegalNotRejected,
     getMyBookmarks
 )
 
@@ -344,6 +356,7 @@ user_router.get(
 user_router.put(
     '/me/username',
     authMiddleware,
+    requireLegalNotRejected,
     updateMyUsername
 )
 
@@ -378,7 +391,38 @@ user_router.put(
 user_router.put(
     '/me',
     authMiddleware,
+    requireLegalNotRejected,
     updateMe
+)
+
+user_router.put(
+    '/me/preferences',
+    authMiddleware,
+    requireLegalNotRejected,
+    updateMyPreferences
+)
+
+user_router.get(
+    '/me/muted',
+    authMiddleware,
+    requireLegalNotRejected,
+    getMutedUsers
+)
+
+user_router.post(
+    '/:user_id/mute',
+    authMiddleware,
+    requireLegalNotRejected,
+    interactionLimiter,
+    muteUser
+)
+
+user_router.delete(
+    '/:user_id/mute',
+    authMiddleware,
+    requireLegalNotRejected,
+    interactionLimiter,
+    unmuteUser
 )
 
 /**
@@ -413,6 +457,7 @@ user_router.put(
 user_router.post(
     '/me/avatar',
     authMiddleware,
+    requireLegalNotRejected,
     requireNoRestriction('no_upload_media'),
     uploadLimiter,
     uploadSingleImage('avatar'),
@@ -436,6 +481,7 @@ user_router.post(
 user_router.delete(
     '/me/avatar',
     authMiddleware,
+    requireLegalNotRejected,
     deleteMyAvatar
 )
 
@@ -518,6 +564,7 @@ user_router.delete(
 user_router.get(
     '/:user_id',
     authMiddleware,
+    requireLegalNotRejected,
     getUserById
 )
 
@@ -544,6 +591,7 @@ user_router.get(
 user_router.post(
     '/:user_id/follow',
     authMiddleware,
+    requireLegalNotRejected,
     requireNoRestriction('no_follow'),
     trackSuspiciousActivity('mass_following'),
     followUser
@@ -572,6 +620,7 @@ user_router.post(
 user_router.delete(
     '/:user_id/follow',
     authMiddleware,
+    requireLegalNotRejected,
     unfollowUser
 )
 
@@ -598,6 +647,7 @@ user_router.delete(
 user_router.get(
     '/:user_id/follow',
     authMiddleware,
+    requireLegalNotRejected,
     getFollowStatus
 )
 
@@ -624,6 +674,7 @@ user_router.get(
 user_router.get(
     '/:user_id/followers',
     authMiddleware,
+    requireLegalNotRejected,
     getFollowers
 )
 
@@ -650,6 +701,7 @@ user_router.get(
 user_router.get(
     '/:user_id/following',
     authMiddleware,
+    requireLegalNotRejected,
     getFollowing
 )
 
@@ -676,12 +728,14 @@ user_router.get(
 user_router.get(
     '/me/blocked',
     authMiddleware,
+    requireLegalNotRejected,
     getBlockedUsers
 )
 
 user_router.post(
     '/:user_id/block',
     authMiddleware,
+    requireLegalNotRejected,
     interactionLimiter,
     blockUser
 )
@@ -689,6 +743,7 @@ user_router.post(
 user_router.delete(
     '/:user_id/block',
     authMiddleware,
+    requireLegalNotRejected,
     interactionLimiter,
     unblockUser
 )
@@ -696,6 +751,7 @@ user_router.delete(
 user_router.get(
     '/:user_id/reposts',
     authMiddleware,
+    requireLegalNotRejected,
     getUserReposts
 )
 

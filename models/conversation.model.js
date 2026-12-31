@@ -77,6 +77,27 @@ const conversationSchema = new mongoose.Schema(
             ref: USER_COLLECTION_NAME,
             default: null
         },
+        silenciada_por: {
+            type: [{
+                type: mongoose.Schema.Types.ObjectId,
+                ref: USER_COLLECTION_NAME
+            }],
+            default: []
+        },
+        eliminada_por: {
+            type: [{
+                usuario: {
+                    type: mongoose.Schema.Types.ObjectId,
+                    ref: USER_COLLECTION_NAME,
+                    required: true
+                },
+                fecha: {
+                    type: Date,
+                    default: Date.now
+                }
+            }],
+            default: []
+        },
         fecha_creacion: {
             type: Date,
             default: Date.now

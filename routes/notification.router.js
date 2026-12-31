@@ -1,5 +1,6 @@
 import express from 'express'
 import authMiddleware from '../middlewares/auth.middleware.js'
+import { requireLegalNotRejected } from '../middlewares/legal.middleware.js'
 import {
     deleteAllNotifications,
     deleteNotification,
@@ -12,6 +13,7 @@ import {
 const notification_router = express.Router()
 
 notification_router.use(authMiddleware)
+notification_router.use(requireLegalNotRejected)
 
 /**
  * @openapi

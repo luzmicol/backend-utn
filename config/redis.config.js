@@ -8,18 +8,39 @@
  */
 
 const REQUEST_TIMEOUT_MS = 2500
-const CIRCUIT_BREAKER_COOLDOWN_MS = 15000
+const CIRCUIT_BREAKER_BASE_COOLDOWN_MS = 5000
+const CIRCUIT_BREAKER_MAX_COOLDOWN_MS = 30000
 
 let circuitOpenUntil = 0
+let consecutiveFailures = 0
 let customFetch = null
+
+function openCircuitBreaker() {
+    consecutiveFailures += 1
+    const backoffMs = Math.min(
+        CIRCUIT_BREAKER_BASE_COOLDOWN_MS * Math.pow(2, consecutiveFailures - 1),
+        CIRCUIT_BREAKER_MAX_COOLDOWN_MS
+    )
+    circuitOpenUntil = Date.now() + backoffMs
+}
 
 export function setRedisFetchForTests(fetchImpl) {
     customFetch = fetchImpl
     circuitOpenUntil = 0
+    consecutiveFailures = 0
 }
 
 export function resetRedisCircuitForTests() {
     circuitOpenUntil = 0
+    consecutiveFailures = 0
+}
+
+export function getRedisCircuitStateForTests() {
+    return {
+        circuitOpenUntil,
+        consecutiveFailures,
+        remainingMs: Math.max(0, circuitOpenUntil - Date.now())
+    }
 }
 
 function getCredentials() {
@@ -69,7 +90,7 @@ async function execute(path, body) {
         })
 
         if (!response.ok) {
-            circuitOpenUntil = Date.now() + CIRCUIT_BREAKER_COOLDOWN_MS
+            openCircuitBreaker()
             console.error(`[Redis] Respuesta HTTP ${response.status} en ${path}`)
             return { ok: false, data: null, unavailable: true }
         }
@@ -77,21 +98,22 @@ async function execute(path, body) {
         const payload = await response.json()
 
         if (payload && typeof payload === 'object' && !Array.isArray(payload) && payload.error) {
-            circuitOpenUntil = Date.now() + CIRCUIT_BREAKER_COOLDOWN_MS
+            openCircuitBreaker()
             console.error(`[Redis] Error de comando en ${path || '/'}: ${payload.error}`)
             return { ok: false, data: null, unavailable: true }
         }
 
         if (Array.isArray(payload) && payload.some((item) => item && item.error)) {
-            circuitOpenUntil = Date.now() + CIRCUIT_BREAKER_COOLDOWN_MS
+            openCircuitBreaker()
             console.error(`[Redis] Error en comando de pipeline en ${path || '/'}`)
             return { ok: false, data: null, unavailable: true }
         }
 
         circuitOpenUntil = 0
+        consecutiveFailures = 0
         return { ok: true, data: payload, unavailable: false }
     } catch (error) {
-        circuitOpenUntil = Date.now() + CIRCUIT_BREAKER_COOLDOWN_MS
+        openCircuitBreaker()
         console.error('[Redis] Error de conexion (fallback activo):', error?.message || error)
         return { ok: false, data: null, unavailable: true }
     }

@@ -295,10 +295,16 @@ test('Matriz de permisos y jerarquia: moderador no puede desactivar ni revocar s
             { status: 403 }
         )
 
-        // Admin intenta degradar al ultimo admin activo -> 400
+        // Admin intenta degradar a otro admin -> 403 (jerarquia canActOnRole)
         user_repository.countActiveAdmins = async () => 1
         await assert.rejects(
             () => report_service.updateUserRole(adminId, { id: otherAdminId, rol: 'admin' }, 'user', 'test'),
+            { status: 403 }
+        )
+
+        // Superadmin intenta degradar al ultimo admin activo -> 400
+        await assert.rejects(
+            () => report_service.updateUserRole(adminId, { id: otherAdminId, rol: 'superadmin' }, 'user', 'test'),
             { status: 400 }
         )
 

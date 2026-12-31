@@ -21,7 +21,7 @@ export async function getUsers(request, response) {
 
 export async function searchUsers(request, response) {
     const { q = '', limit = 6 } = request.query
-    const users = await user_service.searchPublicUsers(q, limit)
+    const users = await user_service.searchPublicUsers(q, limit, request.user?.id || null)
     return response.status(200).send({
         message: "Users search results",
         ok: true,
@@ -33,7 +33,9 @@ export async function searchUsers(request, response) {
 }
 
 export async function getMe(request, response) {
-    const user = await user_service.getOwnProfile(request.user.id)
+    const user = await user_service.getOwnProfile(request.user.id, {
+        includeInactive: Boolean(request.user?.suspended)
+    })
     const userObj = typeof user?.toJSON === 'function' ? user.toJSON() : user
     return response.status(200).send({
         message: "Get authenticated user profile successfully",
@@ -42,6 +44,8 @@ export async function getMe(request, response) {
         data: {
             user: {
                 ...userObj,
+                suspended: Boolean(request.user?.suspended),
+                appeal_only: Boolean(request.user?.appeal_only),
                 current_legal_versions: CURRENT_LEGAL_VERSIONS,
                 needs_legal_acceptance: !hasAcceptedCurrentLegal(userObj)
             }
@@ -109,7 +113,7 @@ export async function updateMyUsername(request, response) {
 
 export async function getUserById(request, response) {
     const user_id = request.params.user_id
-    const user = await user_service.getPublicById(user_id)
+    const user = await user_service.getPublicById(user_id, request.user?.id || null)
 
     return response.status(200).send({
         message: "Get user details successfully",
@@ -118,5 +122,51 @@ export async function getUserById(request, response) {
         data: {
             user: user
         }
+    })
+}
+
+export async function updateMyPreferences(request, response) {
+    const user = await user_service.updatePreferences(request.user.id, request.body)
+    return response.status(200).send({
+        ok: true,
+        status: 200,
+        message: "Preferencias actualizadas correctamente",
+        data: { user }
+    })
+}
+
+export async function getMutedUsers(request, response) {
+    const muted_users = await user_service.getMutedUsers(request.user.id)
+    return response.status(200).send({
+        ok: true,
+        status: 200,
+        message: "Usuarios silenciados obtenidos correctamente",
+        data: { muted_users }
+    })
+}
+
+export async function muteUser(request, response) {
+    const { user_id } = request.params
+    const { mute_posts = true, mute_notifications = true } = request.body || {}
+    const result = await user_service.muteUser(request.user.id, user_id, {
+        mute_posts,
+        mute_notifications
+    })
+    return response.status(200).send({
+        ok: true,
+        status: 200,
+        message: result.muted ? "Usuario silenciado correctamente" : "Silencio quitado correctamente",
+        data: result
+    })
+}
+
+export async function unmuteUser(request, response) {
+    const { user_id } = request.params
+    const result = await user_service.unmuteUser(request.user.id, user_id)
+    return response.status(200).send({
+        ok: true,
+        status: 200,
+        message: "Silencio quitado correctamente",
+        data: result
     })
 }

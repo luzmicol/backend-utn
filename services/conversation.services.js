@@ -1,4 +1,5 @@
 import mongoose from "mongoose"
+import User from "../models/user.model.js"
 import conversation_repository from "../repositories/conversation.repository.js"
 import message_repository from "../repositories/message.repository.js"
 import post_repository from "../repositories/post.repository.js"
@@ -8,6 +9,7 @@ import notification_service from "./notification.services.js"
 import storage_service from "./storage.services.js"
 import block_service from "./block.services.js"
 import { emitToConversation, emitToUser } from "../config/socket.config.js"
+import { assertMinorMessagingSafety } from "../utils/age.util.js"
 import ServerError from "../utils/error.util.js"
 
 const MAX_MESSAGE_LENGTH = 2000
@@ -62,6 +64,17 @@ async function areMutualFollowers(user_a, user_b) {
     return Boolean(aFollowsB && bFollowsA)
 }
 
+async function enforceMinorSafetyBetween(sender_id, recipient_id) {
+    const [senderDoc, recipientDoc, recipientFollowsSender] = await Promise.all([
+        User.findById(sender_id).select('_id fecha_nacimiento').lean(),
+        User.findById(recipient_id).select('_id fecha_nacimiento').lean(),
+        follow_repository.getByFollowerAndFollowed(recipient_id, sender_id)
+    ])
+    assertMinorMessagingSafety(senderDoc, recipientDoc, {
+        recipientFollowsSender: Boolean(recipientFollowsSender)
+    })
+}
+
 async function createOrGetConversation(requester_id, target_user_id) {
     if (!target_user_id || typeof target_user_id !== "string" || !mongoose.Types.ObjectId.isValid(target_user_id)) {
         throw new ServerError("Usuario destino invalido", 400)
@@ -83,8 +96,27 @@ async function createOrGetConversation(requester_id, target_user_id) {
     const existing = await conversation_repository.findByParticipantsKey(key)
 
     if (existing) {
-        return { conversation: existing, created: false }
+        const plain = typeof existing.toObject === 'function' ? existing.toObject() : { ...existing }
+        const isMuted = Array.isArray(plain.silenciada_por) && plain.silenciada_por.some(
+            (uid) => String(uid) === String(requester_id)
+        )
+        return { conversation: { ...plain, is_muted: isMuted }, created: false }
     }
+
+    // Respetar configuracion de privacidad de mensajes directos del destinatario
+    const targetPrivacyDoc = await User.findById(target_user_id).select('dm_privacy').lean()
+    const targetDmPrivacy = targetPrivacyDoc?.dm_privacy || 'all'
+    if (targetDmPrivacy === 'none') {
+        throw new ServerError("Este usuario no permite recibir nuevos mensajes directos", 403, "DM_PRIVACY_RESTRICTED")
+    }
+    if (targetDmPrivacy === 'following') {
+        const targetFollowsRequester = await follow_repository.getByFollowerAndFollowed(target_user_id, requester_id)
+        if (!targetFollowsRequester) {
+            throw new ServerError("Este usuario solo acepta mensajes directos de personas a las que sigue", 403, "DM_PRIVACY_RESTRICTED")
+        }
+    }
+
+    await enforceMinorSafetyBetween(requester_id, target_user_id)
 
     const isMutual = await areMutualFollowers(requester_id, target_user_id)
     const estado = isMutual ? 'accepted' : 'pending'
@@ -111,19 +143,65 @@ async function getUserConversations(user_id) {
     const conversations = await conversation_repository.getAllByUserId(user_id)
     if (conversations.length === 0) return []
 
-    const conversationIds = conversations.map((c) => c._id)
+    // Ocultar conversaciones eliminadas por el usuario mientras no haya actividad posterior
+    const visibleConversations = conversations.filter((conv) => {
+        const delEntry = (conv.eliminada_por || []).find(
+            (e) => String(e?.usuario?._id || e?.usuario) === String(user_id)
+        )
+        if (!delEntry?.fecha) return true
+        const lastAct = conv.ultima_actualizacion ? new Date(conv.ultima_actualizacion).getTime() : 0
+        return lastAct > new Date(delEntry.fecha).getTime()
+    })
+
+    if (visibleConversations.length === 0) return []
+
+    const conversationIds = visibleConversations.map((c) => c._id)
     const [, unreadMap] = await Promise.all([
         message_repository.markDeliveredForUser(conversationIds, user_id),
         message_repository.getUnreadCountsByConversationIds(conversationIds, user_id)
     ])
 
-    return conversations.map((conv) => {
+    return visibleConversations.map((conv) => {
         const plain = typeof conv.toObject === 'function' ? conv.toObject() : { ...conv }
+        const isMuted = Array.isArray(plain.silenciada_por) && plain.silenciada_por.some(
+            (uid) => String(uid) === String(user_id)
+        )
         return {
             ...plain,
+            is_muted: isMuted,
             unread_count: unreadMap.get(String(plain._id)) ?? 0
         }
     })
+}
+
+async function toggleMuteConversation(conversation_id, requester_id, muted) {
+    const conversation = await getValidatedConversationForUser(conversation_id, requester_id)
+    const shouldMute = typeof muted === 'boolean'
+        ? muted
+        : !(Array.isArray(conversation.silenciada_por) && conversation.silenciada_por.some((u) => String(u) === String(requester_id)))
+
+    const updateOp = shouldMute
+        ? { $addToSet: { silenciada_por: requester_id } }
+        : { $pull: { silenciada_por: requester_id } }
+
+    await conversation_repository.updateById(conversation_id, updateOp)
+    return { conversation_id: String(conversation_id), is_muted: shouldMute }
+}
+
+async function deleteConversationForUser(conversation_id, requester_id) {
+    await getValidatedConversationForUser(conversation_id, requester_id)
+    const now = new Date()
+    await conversation_repository.updateById(conversation_id, {
+        $pull: { eliminada_por: { usuario: requester_id } }
+    })
+    await conversation_repository.updateById(conversation_id, {
+        $push: { eliminada_por: { usuario: requester_id, fecha: now } }
+    })
+    await Promise.all([
+        message_repository.markConversationAsRead(conversation_id, requester_id),
+        notification_service.markMessageNotificationsAsReadByConversation(conversation_id, requester_id)
+    ])
+    return { deleted: true, conversation_id: String(conversation_id) }
 }
 
 async function getConversationMessages(conversation_id, requester_id, { page, limit } = {}) {
@@ -134,12 +212,19 @@ async function getConversationMessages(conversation_id, requester_id, { page, li
             .map((p) => String(p._id || p))
             .find((id) => id !== String(requester_id))
         if (otherId) {
-            await block_service.assertNotBlocked(requester_id, otherId, "No es posible enviar mensajes en esta conversacion", 403)
+            await block_service.assertNotBlocked(requester_id, otherId, "No es posible acceder a esta conversacion", 403)
         }
     }
     await message_repository.markDeliveredForUser([conversation._id], requester_id)
 
-    return await message_repository.getByConversationPaginated(conversation_id, { page, limit })
+    const delEntry = (conversation.eliminada_por || []).find(
+        (e) => String(e?.usuario?._id || e?.usuario) === String(requester_id)
+    )
+    return await message_repository.getByConversationPaginated(conversation_id, {
+        page,
+        limit,
+        afterDate: delEntry?.fecha || null
+    })
 }
 
 async function sendMessage(
@@ -156,6 +241,9 @@ async function sendMessage(
             .find((id) => id !== String(requester_id))
         if (otherId) {
             await block_service.assertNotBlocked(requester_id, otherId, "No es posible enviar mensajes en esta conversacion", 403)
+            if (conversation.estado === 'pending') {
+                await enforceMinorSafetyBetween(requester_id, otherId)
+            }
         }
     }
 
@@ -198,6 +286,8 @@ async function sendMessage(
         if (!post) {
             throw new ServerError("La publicacion no existe o ya no esta disponible", 404)
         }
+        const postAuthorId = post.fk_id_usuario?._id || post.fk_id_usuario
+        await block_service.assertNotBlocked(requester_id, postAuthorId, "La publicacion no existe o ya no esta disponible", 404)
 
         tipo = 'shared_post'
         resolved_shared_post_id = post._id
@@ -402,7 +492,7 @@ async function acceptRequest(conversation_id, requester_id) {
             .map((p) => String(p._id || p))
             .find((id) => id !== String(requester_id))
         if (otherId) {
-            await block_service.assertNotBlocked(requester_id, otherId, "No es posible enviar mensajes en esta conversacion", 403)
+            await block_service.assertNotBlocked(requester_id, otherId, "No es posible aceptar solicitudes de un usuario bloqueado", 403)
         }
     }
 
@@ -419,15 +509,6 @@ async function acceptRequest(conversation_id, requester_id) {
 
 async function deleteRequest(conversation_id, requester_id) {
     const conversation = await getValidatedConversationForUser(conversation_id, requester_id)
-
-    if ((conversation.tipo || 'direct') === 'direct') {
-        const otherId = (conversation.participantes || [])
-            .map((p) => String(p._id || p))
-            .find((id) => id !== String(requester_id))
-        if (otherId) {
-            await block_service.assertNotBlocked(requester_id, otherId, "No es posible enviar mensajes en esta conversacion", 403)
-        }
-    }
 
     if (conversation.estado !== 'pending') {
         throw new ServerError("Esta conversacion no es una solicitud pendiente", 400)
@@ -522,6 +603,11 @@ async function createGroup(creator_id, { nombre, participant_ids, file = null } 
         throw new ServerError("Uno o mas participantes no existen o estan inactivos", 404)
     }
 
+    for (const pid of uniqueOtherIds) {
+        await block_service.assertNotBlocked(creator_id, pid, "No puedes agregar a un usuario bloqueado a un grupo", 403)
+        await enforceMinorSafetyBetween(creator_id, pid)
+    }
+
     let uploaded_image_url = ''
     if (file && file.buffer) {
         const uploaded = await storage_service.uploadImage(file.buffer, {
@@ -560,7 +646,7 @@ async function createGroup(creator_id, { nombre, participant_ids, file = null } 
 }
 
 async function updateGroupInfo(conversation_id, requester_id, { nombre, file = null, removeImage = false } = {}) {
-    const { conversation, requesterMember } = await getValidatedGroupForUser(conversation_id, requester_id)
+    const { conversation, member: requesterMember } = await getValidatedGroupForUser(conversation_id, requester_id)
 
     if (!requesterMember || (requesterMember.rol !== 'owner' && requesterMember.rol !== 'admin')) {
         throw new ServerError("Solo administradores o el creador pueden modificar la informacion del grupo", 403)
@@ -635,6 +721,11 @@ async function addGroupParticipants(conversation_id, requester_id, participant_i
     const users = await Promise.all(toAdd.map((pid) => user_repository.getPublicById(pid)))
     if (users.some((u) => !u || !u.activo || !u.email_verificado)) {
         throw new ServerError("Uno o mas usuarios no existen o estan inactivos", 404)
+    }
+
+    for (const pid of toAdd) {
+        await block_service.assertNotBlocked(requester_id, pid, "No puedes agregar a un usuario bloqueado a un grupo", 403)
+        await enforceMinorSafetyBetween(requester_id, pid)
     }
 
     const now = Date.now()
@@ -834,7 +925,9 @@ const conversation_service = {
     updateGroupMemberRole,
     leaveGroup,
     setActiveConversation,
-    clearActiveConversation
+    clearActiveConversation,
+    toggleMuteConversation,
+    deleteConversationForUser
 }
 
 export default conversation_service

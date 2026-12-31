@@ -101,6 +101,14 @@ const postSchema = new mongoose.Schema(
             type: Boolean,
             default: true
         },
+        editado: {
+            type: Boolean,
+            default: false
+        },
+        fecha_edicion: {
+            type: Date,
+            default: null
+        },
         moderacion: {
             sensible: { type: Boolean, default: false },
             comentarios_bloqueados: { type: Boolean, default: false },

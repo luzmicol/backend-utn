@@ -19,14 +19,18 @@ class UserRepository {
         return user_created
     }
 
-    async get({ exclude_user_id = null, q = '', page = 1, limit = 15 } = {}) {
+    async get({ exclude_user_id = null, exclude_user_ids = [], q = '', page = 1, limit = 15 } = {}) {
         const safePage = Math.max(Number.parseInt(page, 10) || 1, 1)
         const safeLimit = Math.min(Math.max(Number.parseInt(limit, 10) || 15, 1), 15)
         const skip = (safePage - 1) * safeLimit
 
         const filter = { activo: true, email_verificado: true }
-        if (exclude_user_id) {
-            filter._id = { $ne: exclude_user_id }
+        const excludedIds = [
+            ...(exclude_user_id ? [exclude_user_id] : []),
+            ...(Array.isArray(exclude_user_ids) ? exclude_user_ids : [])
+        ]
+        if (excludedIds.length > 0) {
+            filter._id = { $nin: excludedIds }
         }
 
         const trimmed = typeof q === 'string' ? q.trim() : ''
@@ -65,14 +69,15 @@ class UserRepository {
         return result
     }
 
-    async getOwnProfileById(user_id){
-        const result = await User.findOne({ _id: user_id, activo: true }).select('_id nombre username username_last_changed_at email avatar_url bio fecha_creacion activo rol email_verificado legal_acceptance legal_status')
+    async getOwnProfileById(user_id, { includeInactive = false } = {}){
+        const filter = includeInactive ? { _id: user_id } : { _id: user_id, activo: true }
+        const result = await User.findOne(filter).select('_id nombre username username_last_changed_at email avatar_url bio fecha_creacion activo rol email_verificado legal_acceptance legal_status dm_privacy notification_preferences muted_users')
         return result
     }
 
     async getAuthStatusById(user_id){
         const result = await User.findById(user_id)
-            .select('_id nombre username email avatar_url activo email_verificado rol token_version')
+            .select('_id nombre username email avatar_url activo inactivation_reason email_verificado rol token_version')
             .lean()
         return result
     }
@@ -92,11 +97,14 @@ class UserRepository {
             .lean()
     }
 
-    async searchPublicUsers(term = '', limit = 6) {
+    async searchPublicUsers(term = '', limit = 6, { exclude_user_ids = [] } = {}) {
         const safeLimit = Math.min(Math.max(Number(limit) || 6, 1), 10)
         const trimmed = typeof term === 'string' ? term.trim() : ''
 
         const query = { activo: true, email_verificado: true }
+        if (Array.isArray(exclude_user_ids) && exclude_user_ids.length > 0) {
+            query._id = { $nin: exclude_user_ids }
+        }
 
         if (trimmed) {
             const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -173,7 +181,7 @@ class UserRepository {
     }
 
     async getPublicById (user_id){
-        const result = await User.findById(user_id).select('-password -password_reset_jti -token_version -notas_internas -bajo_observacion')
+        const result = await User.findById(user_id).select('-password -password_reset_jti -token_version -notas_internas -bajo_observacion -muted_users -notification_preferences -inactivation_reason')
 
         return result
     }
@@ -198,7 +206,7 @@ class UserRepository {
             user_id,
             data,
             { returnDocument: 'after' }
-        ).select('_id nombre username username_last_changed_at email avatar_url bio fecha_creacion activo rol email_verificado legal_acceptance legal_status')
+        ).select('_id nombre username username_last_changed_at email avatar_url bio fecha_creacion activo rol email_verificado legal_acceptance legal_status dm_privacy notification_preferences muted_users')
 
         return result
     }
@@ -255,7 +263,7 @@ class UserRepository {
     async deactivateById(user_id) {
         return await User.findByIdAndUpdate(
             user_id,
-            { $set: { activo: false }, $inc: { token_version: 1 } },
+            { $set: { activo: false, inactivation_reason: 'admin_deactivation' }, $inc: { token_version: 1 } },
             { returnDocument: 'after' }
         ).select('_id nombre username email rol activo fecha_creacion')
     }
@@ -263,7 +271,7 @@ class UserRepository {
     async reactivateById(user_id) {
         return await User.findByIdAndUpdate(
             user_id,
-            { $set: { activo: true } },
+            { $set: { activo: true, inactivation_reason: null } },
             { returnDocument: 'after' }
         ).select('_id nombre username email rol activo fecha_creacion')
     }

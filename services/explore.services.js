@@ -1,5 +1,7 @@
+import User from "../models/user.model.js"
 import explore_repository from "../repositories/explore.repository.js"
 import follow_repository from "../repositories/follow.repository.js"
+import block_service from "./block.services.js"
 import redisClient from "../config/redis.config.js"
 
 const TRENDING_WINDOW_DAYS = 7
@@ -16,6 +18,7 @@ const TRENDING_CACHE_MAX_ENTRIES = 50
 const TRENDING_VERSION_KEY = 'loop:explore:trending:ver'
 
 const trendingCache = new Map()
+const inFlightTrending = new Map()
 
 function getCachedTrending(cacheKey) {
     const entry = trendingCache.get(cacheKey)
@@ -87,7 +90,22 @@ export function computeTrendingScore({
     return rawPoints / Math.pow(safeAge + TRENDING_AGE_OFFSET_HOURS, TRENDING_GRAVITY)
 }
 
-async function getTrendingPosts({ page = 1, limit = DEFAULT_TRENDING_LIMIT } = {}) {
+async function filterBlockedPosts(result, requester_id) {
+    if (!requester_id || !Array.isArray(result?.posts) || result.posts.length === 0) {
+        return result
+    }
+    const blockedSet = await block_service.getBlockedIdSet(requester_id)
+    if (blockedSet.size === 0) return result
+    return {
+        ...result,
+        posts: result.posts.filter((post) => {
+            const authorId = String(post?.fk_id_usuario?._id || post?.fk_id_usuario || '')
+            return !blockedSet.has(authorId)
+        })
+    }
+}
+
+async function getTrendingPosts({ page = 1, limit = DEFAULT_TRENDING_LIMIT, requester_id = null } = {}) {
     const parsedPage = Number.parseInt(page, 10)
     const safePage = Number.isFinite(parsedPage) && parsedPage >= 1 ? parsedPage : 1
 
@@ -104,36 +122,56 @@ async function getTrendingPosts({ page = 1, limit = DEFAULT_TRENDING_LIMIT } = {
         const redisRes = await redisClient.get(redisKey)
         if (redisRes.ok && redisRes.value) {
             try {
-                return JSON.parse(redisRes.value)
+                const parsed = JSON.parse(redisRes.value)
+                setCachedTrending(cacheKey, parsed)
+                return await filterBlockedPosts(parsed, requester_id)
             } catch {
                 // Si el payload estuviera corrupto, recomputar
+            }
+        }
+        // Fallback a memoria local si Redis fallo durante la lectura
+        if (!redisRes.ok) {
+            const localFallback = getCachedTrending(cacheKey)
+            if (localFallback) {
+                return await filterBlockedPosts(localFallback, requester_id)
             }
         }
     } else {
         const cached = getCachedTrending(cacheKey)
         if (cached) {
-            return cached
+            return await filterBlockedPosts(cached, requester_id)
         }
     }
 
-    const now_date = new Date()
-    const since_date = new Date(now_date.getTime() - TRENDING_WINDOW_MS)
+    // Proteccion contra cache stampede: compartir una sola agregacion en vuelo por clave
+    const flightKey = redisKey || cacheKey
+    let pending = inFlightTrending.get(flightKey)
+    if (!pending) {
+        const now_date = new Date()
+        const since_date = new Date(now_date.getTime() - TRENDING_WINDOW_MS)
 
-    const result = await explore_repository.getTrendingPosts({
-        since_date,
-        now_date,
-        page: safePage,
-        limit: safeLimit,
-        gravity: TRENDING_GRAVITY,
-        age_offset_hours: TRENDING_AGE_OFFSET_HOURS
-    })
+        pending = explore_repository.getTrendingPosts({
+            since_date,
+            now_date,
+            page: safePage,
+            limit: safeLimit,
+            gravity: TRENDING_GRAVITY,
+            age_offset_hours: TRENDING_AGE_OFFSET_HOURS
+        }).then(async (computed) => {
+            setCachedTrending(cacheKey, computed)
+            if (redisKey) {
+                await redisClient.set(redisKey, computed, TRENDING_CACHE_TTL_SECONDS)
+            }
+            return computed
+        }).finally(() => {
+            inFlightTrending.delete(flightKey)
+        })
 
-    if (redisKey) {
-        await redisClient.set(redisKey, result, TRENDING_CACHE_TTL_SECONDS)
-    } else {
-        setCachedTrending(cacheKey, result)
+        inFlightTrending.set(flightKey, pending)
     }
-    return result
+
+    const result = await pending
+    return await filterBlockedPosts(result, requester_id)
 }
 
 async function getForYouPosts(requester_id, { page = 1, limit = DEFAULT_FOR_YOU_LIMIT } = {}) {
@@ -145,11 +183,20 @@ async function getForYouPosts(requester_id, { page = 1, limit = DEFAULT_FOR_YOU_
         ? Math.min(parsedLimit, MAX_FOR_YOU_LIMIT)
         : DEFAULT_FOR_YOU_LIMIT
 
-    const followed_user_ids = await follow_repository.getFollowingIdsByUserId(requester_id)
+    const [followed_user_ids, blockedSet, requesterDoc] = await Promise.all([
+        follow_repository.getFollowingIdsByUserId(requester_id),
+        block_service.getBlockedIdSet(requester_id),
+        User.findById(requester_id).select('muted_users').lean()
+    ])
+
+    const mutedPostIds = (requesterDoc?.muted_users || [])
+        .filter((m) => m?.usuario && m.mute_posts !== false)
+        .map((m) => String(m.usuario))
 
     return await explore_repository.getForYouPosts({
         exclude_user_id: requester_id,
         followed_user_ids,
+        blocked_user_ids: [...new Set([...blockedSet, ...mutedPostIds])],
         page: safePage,
         limit: safeLimit
     })

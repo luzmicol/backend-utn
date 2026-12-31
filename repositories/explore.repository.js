@@ -135,7 +135,11 @@ class ExploreRepository {
             }
         ]
 
-        const [aggregated] = await Post.aggregate(pipeline)
+        const aggregation = Post.aggregate(pipeline)
+        if (typeof aggregation?.option === 'function') {
+            aggregation.option({ allowDiskUse: true, maxTimeMS: 10000 })
+        }
+        const [aggregated] = await aggregation
         const total = aggregated?.metadata?.[0]?.total ?? 0
         const rawItems = aggregated?.items ?? []
 
@@ -159,6 +163,7 @@ class ExploreRepository {
     async getForYouPosts({
         exclude_user_id,
         followed_user_ids = [],
+        blocked_user_ids = [],
         page = 1,
         limit = 15
     }) {
@@ -166,22 +171,26 @@ class ExploreRepository {
         const safeLimit = Math.min(Math.max(Number.parseInt(limit, 10) || 15, 1), 20)
         const skip = (safePage - 1) * safeLimit
 
-        const excludedAuthors = [exclude_user_id, ...followed_user_ids].filter(Boolean)
+        const excludedAuthors = [exclude_user_id, ...followed_user_ids, ...blocked_user_ids].filter(Boolean)
         const discoveryFilter = {
             activo: true,
             fk_id_usuario: { $nin: excludedAuthors }
         }
 
-        const [posts, total] = await Promise.all([
-            Post.find(discoveryFilter)
-                .sort({ fecha_creacion: -1, _id: -1 })
-                .skip(skip)
-                .limit(safeLimit)
-                .populate('fk_id_usuario', 'nombre username avatar_url')
-                .populate('fk_id_comunidad', 'nombre')
-                .populate('menciones.fk_id_usuario', 'nombre username avatar_url'),
-            Post.countDocuments(discoveryFilter)
-        ])
+        let findQuery = Post.find(discoveryFilter)
+            .sort({ fecha_creacion: -1, _id: -1 })
+            .skip(skip)
+            .limit(safeLimit)
+            .populate('fk_id_usuario', 'nombre username avatar_url')
+            .populate('fk_id_comunidad', 'nombre')
+            .populate('menciones.fk_id_usuario', 'nombre username avatar_url')
+        if (typeof findQuery?.lean === 'function') findQuery = findQuery.lean()
+        if (typeof findQuery?.maxTimeMS === 'function') findQuery = findQuery.maxTimeMS(8000)
+
+        let countQuery = Post.countDocuments(discoveryFilter)
+        if (typeof countQuery?.maxTimeMS === 'function') countQuery = countQuery.maxTimeMS(8000)
+
+        const [posts, total] = await Promise.all([findQuery, countQuery])
 
         return {
             posts,

@@ -1,4 +1,5 @@
 import mongoose from "mongoose"
+import User from "../models/user.model.js"
 import post_repository from "../repositories/post.repository.js"
 import like_repository from "../repositories/like.repository.js"
 import comment_repository from "../repositories/comment.repository.js"
@@ -15,6 +16,7 @@ import { invalidateTrendingCache } from "./explore.services.js"
 import notification_service from "./notification.services.js"
 import ServerError from "../utils/error.util.js"
 import { resolveMentionsFromContent } from "../utils/mentions.util.js"
+import { isStaffRole } from "../utils/permissions.util.js"
 
 const MAX_POST_LENGTH = 2000
 const POST_IMAGE_MAX_DIMENSION = 1200
@@ -284,16 +286,25 @@ async function getAll({
 
     let feed_author_ids = null
     let feed_community_ids = null
+    let exclude_author_ids = []
 
     if (!user_id && !community_id && requester_id) {
-        const [followedIds, communityIds, blockedSet] = await Promise.all([
+        const [followedIds, communityIds, blockedSet, requesterDoc] = await Promise.all([
             follow_repository.getFollowingIdsByUserId(requester_id),
             community_member_repository.getCommunityIdsByUserId(requester_id),
-            block_service.getBlockedIdSet(requester_id)
+            block_service.getBlockedIdSet(requester_id),
+            User.findById(requester_id).select('muted_users').lean()
         ])
 
-        const allowedFollowedIds = blockedSet.size > 0
-            ? followedIds.filter((id) => !blockedSet.has(String(id)))
+        const mutedPostIds = new Set(
+            (requesterDoc?.muted_users || [])
+                .filter((m) => m?.usuario && m.mute_posts !== false)
+                .map((m) => String(m.usuario))
+        )
+        exclude_author_ids = [...new Set([...blockedSet, ...mutedPostIds])]
+
+        const allowedFollowedIds = exclude_author_ids.length > 0
+            ? followedIds.filter((id) => !blockedSet.has(String(id)) && !mutedPostIds.has(String(id)))
             : followedIds
 
         feed_author_ids = [requester_id, ...allowedFollowedIds]
@@ -305,6 +316,7 @@ async function getAll({
         community_id,
         feed_author_ids,
         feed_community_ids,
+        exclude_author_ids,
         page,
         limit
     })
@@ -316,14 +328,27 @@ async function getAll({
     }
 }
 
-const STAFF_ROLES = new Set(['moderator', 'admin', 'super_admin', 'trust_safety_analyst', 'community_moderator'])
+async function searchPosts(requester_id, { q = '', page = 1, limit = 20 } = {}) {
+    const blockedIds = requester_id ? [...(await block_service.getBlockedIdSet(requester_id))] : []
+    const { posts, pagination } = await post_repository.searchActive({
+        q,
+        exclude_author_ids: blockedIds,
+        page,
+        limit
+    })
+    const enriched_posts = await enrichPostsWithEngagement(posts, requester_id)
+    return {
+        posts: enriched_posts,
+        pagination
+    }
+}
 
 async function getById(post_id, requester_id = null, requester_rol = 'user') {
     if (!mongoose.Types.ObjectId.isValid(post_id)) {
         throw new ServerError("Post id invalido", 400)
     }
 
-    const isStaff = STAFF_ROLES.has(requester_rol)
+    const isStaff = isStaffRole(requester_rol)
     let post = await post_repository.getActiveById(post_id)
 
     if (!post && isStaff) {
@@ -416,9 +441,10 @@ async function update(
     }
 
     const willHaveImage = keptImages.length + newFiles.length + preUploaded.length > 0
+    const willHaveMedia = Array.isArray(post.media) && post.media.length > 0
 
-    if (!valid_contenido && !willHaveImage) {
-        throw new ServerError("La publicacion debe tener texto o una imagen", 400)
+    if (!valid_contenido && !willHaveImage && !willHaveMedia) {
+        throw new ServerError("La publicacion debe tener texto o contenido multimedia", 400)
     }
 
     const uploadedImages = []
@@ -429,12 +455,14 @@ async function update(
             const uploaded = await storage_service.uploadImage(itemFile.buffer, {
                 folder: "posts",
                 filenamePrefix: String(user_id),
-                maxDimension: POST_IMAGE_MAX_DIMENSION
+                maxDimension: POST_IMAGE_MAX_DIMENSION,
+                allowGif: true
             })
             uploadedImages.push({
                 url: uploaded.url,
                 width: uploaded.width ?? null,
-                height: uploaded.height ?? null
+                height: uploaded.height ?? null,
+                type: uploaded.type || 'image'
             })
         }
 
@@ -554,6 +582,7 @@ const post_service = {
     uploadPostImage,
     create,
     getAll,
+    searchPosts,
     getById,
     update,
     remove

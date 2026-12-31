@@ -4,11 +4,12 @@ import mongoose from 'mongoose'
 
 import User from '../models/user.model.js'
 import { requireLegalNotRejected } from '../middlewares/legal.middleware.js'
+import { buildLegalAcceptanceRecord } from '../utils/legal.util.js'
 import { PERMISSIONS, hasPermission } from '../utils/permissions.util.js'
 import { register as registerController } from '../controllers/auth.controller.js'
 import auth_service from '../services/auth.services.js'
 
-test('Legal bypass prevention: requireLegalNotRejected bloquea con 403 a usuario que rechazo condiciones y permite al resto', async () => {
+test('Legal bypass prevention: requireLegalNotRejected bloquea con 403 a usuario que rechazo, tiene pendiente o desactualizado y permite vigente', async () => {
     const origFindById = User.findById
     try {
         User.findById = () => ({
@@ -24,7 +25,21 @@ test('Legal bypass prevention: requireLegalNotRejected bloquea con 403 a usuario
 
         User.findById = () => ({
             select: () => ({
-                lean: async () => ({ legal_status: { state: 'accepted' } })
+                lean: async () => ({ legal_status: { state: 'pending' }, legal_acceptance: null })
+            })
+        })
+        let errPending = null
+        await requireLegalNotRejected({ user: { id: new mongoose.Types.ObjectId().toString() } }, {}, (e) => { errPending = e })
+        assert.ok(errPending)
+        assert.equal(errPending.status, 403)
+        assert.equal(errPending.code, 'LEGAL_ACCEPTANCE_REQUIRED')
+
+        User.findById = () => ({
+            select: () => ({
+                lean: async () => ({
+                    legal_status: { state: 'accepted' },
+                    legal_acceptance: buildLegalAcceptanceRecord()
+                })
             })
         })
         let errAccepted = null

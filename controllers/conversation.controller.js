@@ -316,3 +316,36 @@ export async function clearActiveConversation(request, response) {
         message: "Estado de conversacion activa limpiado"
     })
 }
+
+export async function toggleMuteConversation(request, response) {
+    const { conversation_id } = request.params
+    const muted = typeof request.body?.muted === 'boolean' ? request.body.muted : undefined
+
+    const data = await conversation_service.toggleMuteConversation(
+        conversation_id,
+        request.user.id,
+        muted
+    )
+
+    return response.status(200).send({
+        ok: true,
+        status: 200,
+        message: data.is_muted ? "Conversacion silenciada" : "Notificaciones de conversacion activadas",
+        data
+    })
+}
+
+export async function deleteConversation(request, response) {
+    const { conversation_id } = request.params
+    const data = await conversation_service.deleteConversationForUser(
+        conversation_id,
+        request.user.id
+    )
+
+    return response.status(200).send({
+        ok: true,
+        status: 200,
+        message: "Conversacion eliminada de tu bandeja",
+        data
+    })
+}

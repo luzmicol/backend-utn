@@ -1,11 +1,13 @@
 import express from 'express'
 import authMiddleware from '../middlewares/auth.middleware.js'
+import { requireLegalNotRejected } from '../middlewares/legal.middleware.js'
 import { searchExploreLimiter } from '../middlewares/rateLimit.middleware.js'
 import { getTrending, getForYou } from '../controllers/explore.controller.js'
 
 const explore_router = express.Router()
 
 explore_router.use(authMiddleware)
+explore_router.use(requireLegalNotRejected)
 explore_router.use(searchExploreLimiter)
 
 /**

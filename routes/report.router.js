@@ -1,7 +1,9 @@
 import express from 'express'
 import authMiddleware from '../middlewares/auth.middleware.js'
-import requireRole from '../middlewares/role.middleware.js'
+import { requirePermission } from '../middlewares/role.middleware.js'
+import { requireLegalNotRejected } from '../middlewares/legal.middleware.js'
 import { writeContentLimiter } from '../middlewares/rateLimit.middleware.js'
+import { PERMISSIONS } from '../utils/permissions.util.js'
 import {
     createReport,
     getModerationStats,
@@ -18,21 +20,21 @@ import {
 
 const report_router = express.Router()
 
-// Cualquier usuario autenticado puede crear una denuncia (protegido por rate limit)
-report_router.post('/', authMiddleware, writeContentLimiter, createReport)
+// Cualquier usuario autenticado con condiciones legales aceptadas puede crear una denuncia
+report_router.post('/', authMiddleware, requireLegalNotRejected, writeContentLimiter, createReport)
 
-// Rutas de moderacion (moderator y admin)
-report_router.get('/moderation/stats', authMiddleware, requireRole('moderator', 'admin'), getModerationStats)
-report_router.get('/moderation', authMiddleware, requireRole('moderator', 'admin'), listReports)
-report_router.get('/moderation/logs', authMiddleware, requireRole('moderator', 'admin'), listModerationLogs)
-report_router.patch('/moderation/:report_id', authMiddleware, requireRole('moderator', 'admin'), resolveReport)
-report_router.patch('/moderation/content/:tipo/:recurso_id/hide', authMiddleware, requireRole('moderator', 'admin'), hideContent)
-report_router.post('/moderation/users/:user_id/revoke-sessions', authMiddleware, requireRole('moderator', 'admin'), revokeUserSessions)
-report_router.patch('/moderation/users/:user_id/deactivate', authMiddleware, requireRole('moderator', 'admin'), deactivateUser)
+// Rutas de moderacion (alineadas con la matriz de permisos de permissions.util.js)
+report_router.get('/moderation/stats', authMiddleware, requirePermission(PERMISSIONS.VIEW_DASHBOARD), getModerationStats)
+report_router.get('/moderation', authMiddleware, requirePermission(PERMISSIONS.VIEW_REPORTS), listReports)
+report_router.get('/moderation/logs', authMiddleware, requirePermission(PERMISSIONS.VIEW_AUDIT_LOGS), listModerationLogs)
+report_router.patch('/moderation/:report_id', authMiddleware, requirePermission(PERMISSIONS.MANAGE_REPORTS), resolveReport)
+report_router.patch('/moderation/content/:tipo/:recurso_id/hide', authMiddleware, requirePermission(PERMISSIONS.MODERATE_CONTENT), hideContent)
+report_router.post('/moderation/users/:user_id/revoke-sessions', authMiddleware, requirePermission(PERMISSIONS.REVOKE_SESSIONS), revokeUserSessions)
+report_router.patch('/moderation/users/:user_id/deactivate', authMiddleware, requirePermission(PERMISSIONS.ISSUE_PERM_SUSPENSION, PERMISSIONS.REACTIVATE_USER), deactivateUser)
 
-// Rutas exclusivas de administrador
-report_router.get('/moderation/users', authMiddleware, requireRole('admin'), listUsersForModeration)
-report_router.patch('/moderation/users/:user_id/reactivate', authMiddleware, requireRole('admin'), reactivateUser)
-report_router.patch('/moderation/users/:user_id/role', authMiddleware, requireRole('admin'), updateUserRole)
+// Gestion de usuarios y roles
+report_router.get('/moderation/users', authMiddleware, requirePermission(PERMISSIONS.VIEW_USER_DOSSIER), listUsersForModeration)
+report_router.patch('/moderation/users/:user_id/reactivate', authMiddleware, requirePermission(PERMISSIONS.REACTIVATE_USER), reactivateUser)
+report_router.patch('/moderation/users/:user_id/role', authMiddleware, requirePermission(PERMISSIONS.MANAGE_ROLES), updateUserRole)
 
 export default report_router

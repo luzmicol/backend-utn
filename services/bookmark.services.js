@@ -3,6 +3,7 @@ import bookmark_repository from "../repositories/bookmark.repository.js"
 import post_repository from "../repositories/post.repository.js"
 import like_repository from "../repositories/like.repository.js"
 import repost_repository from "../repositories/repost.repository.js"
+import block_service from "./block.services.js"
 import ServerError from "../utils/error.util.js"
 
 const DEFAULT_PAGE = 1
@@ -31,6 +32,9 @@ async function bookmarkPost(user_id, post_id) {
     if (!post) {
         throw new ServerError("Publicacion no encontrada", 404)
     }
+
+    const postAuthorId = post.fk_id_usuario?._id || post.fk_id_usuario
+    await block_service.assertNotBlocked(user_id, postAuthorId, "Publicacion no encontrada", 404)
 
     const existing = await bookmark_repository.getByUserAndPost(user_id, post_id)
 

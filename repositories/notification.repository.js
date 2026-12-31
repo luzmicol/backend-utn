@@ -36,18 +36,22 @@ class NotificationRepository {
 
         const filter = { fk_id_destinatario: user_id }
 
-        const [notifications, total] = await Promise.all([
-            Notification.find(filter)
-                .sort({ fecha_creacion: -1 })
-                .skip(skip)
-                .limit(safeLimit)
-                .populate({
-                    path: 'fk_id_emisor',
-                    match: { activo: true },
-                    select: 'nombre username avatar_url'
-                }),
-            Notification.countDocuments(filter)
-        ])
+        let findQuery = Notification.find(filter)
+            .sort({ fecha_creacion: -1 })
+            .skip(skip)
+            .limit(safeLimit)
+            .populate({
+                path: 'fk_id_emisor',
+                match: { activo: true },
+                select: 'nombre username avatar_url'
+            })
+        if (typeof findQuery?.lean === 'function') findQuery = findQuery.lean()
+        if (typeof findQuery?.maxTimeMS === 'function') findQuery = findQuery.maxTimeMS(8000)
+
+        let countQuery = Notification.countDocuments(filter)
+        if (typeof countQuery?.maxTimeMS === 'function') countQuery = countQuery.maxTimeMS(8000)
+
+        const [notifications, total] = await Promise.all([findQuery, countQuery])
 
         return {
             notifications: notifications.filter(

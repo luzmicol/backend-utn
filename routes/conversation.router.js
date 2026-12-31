@@ -21,7 +21,9 @@ import {
     updateGroupMemberRole,
     leaveGroup,
     setActiveConversation,
-    clearActiveConversation
+    clearActiveConversation,
+    toggleMuteConversation,
+    deleteConversation
 } from '../controllers/conversation.controller.js'
 
 const conversation_router = express.Router()
@@ -498,5 +500,7 @@ conversation_router.patch('/:conversation_id/participants/:user_id/role', update
  *         $ref: '#/components/responses/NotFound'
  */
 conversation_router.delete('/:conversation_id/members/me', leaveGroup)
+conversation_router.patch('/:conversation_id/mute', toggleMuteConversation)
+conversation_router.delete('/:conversation_id', deleteConversation)
 
 export default conversation_router

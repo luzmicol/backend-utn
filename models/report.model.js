@@ -1,7 +1,7 @@
 import mongoose from 'mongoose'
 import { USER_COLLECTION_NAME } from './user.model.js'
 
-export const REPORT_RESOURCE_TYPES = ['user', 'post', 'comment', 'community', 'message']
+export const REPORT_RESOURCE_TYPES = ['user', 'post', 'comment', 'community', 'message', 'conversation']
 export const REPORT_REASONS = [
     'spam',
     'harassment',

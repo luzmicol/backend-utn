@@ -51,15 +51,15 @@ export async function register(request, response) {
 export async function login(request, response) {
     const { email, password } = request.body || {}
 
-    const { authentication_token } = await auth_service.login(email, password)
+    const loginResult = await auth_service.login(email, password)
 
     return response.status(200).send({
         ok: true,
         status: 200,
-        message: "You have logged in successfully",
-        data: {
-            authentication_token: authentication_token
-        }
+        message: loginResult.suspended
+            ? "Tu cuenta se encuentra suspendida. Solo puedes consultar tus sanciones o presentar una apelacion."
+            : "You have logged in successfully",
+        data: loginResult
     })
 }
 

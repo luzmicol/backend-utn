@@ -1,5 +1,5 @@
 import express from 'express'
-import authMiddleware from '../middlewares/auth.middleware.js'
+import authMiddleware, { authMiddlewareAllowSuspended } from '../middlewares/auth.middleware.js'
 import { requirePermission } from '../middlewares/role.middleware.js'
 import { writeContentLimiter } from '../middlewares/rateLimit.middleware.js'
 import { PERMISSIONS } from '../utils/permissions.util.js'
@@ -35,12 +35,13 @@ import {
 
 const trust_safety_router = express.Router()
 
-trust_safety_router.use(authMiddleware)
+// Rutas propias y de apelacion: accesibles tambien para cuentas suspendidas con token appeal_only
+trust_safety_router.get('/me', authMiddlewareAllowSuspended, getMyTrustContext)
+trust_safety_router.post('/appeals', authMiddlewareAllowSuspended, writeContentLimiter, createAppeal)
+trust_safety_router.get('/policies', authMiddlewareAllowSuspended, listPolicies)
 
-// Contexto propio del usuario autenticado (permisos, sanciones propias y apelaciones propias)
-trust_safety_router.get('/me', getMyTrustContext)
-trust_safety_router.post('/appeals', writeContentLimiter, createAppeal)
-trust_safety_router.get('/policies', listPolicies)
+// Todas las demas rutas de Trust & Safety requieren sesion activa (no suspendida) y permisos de staff
+trust_safety_router.use(authMiddleware)
 
 // Dashboard y analitica
 trust_safety_router.get('/dashboard', requirePermission(PERMISSIONS.VIEW_DASHBOARD), getDashboard)

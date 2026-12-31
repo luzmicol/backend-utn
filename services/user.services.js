@@ -1,6 +1,9 @@
 import mongoose from "mongoose"
+import User from "../models/user.model.js"
 import user_repository from "../repositories/user.repository.js"
 import follow_repository from "../repositories/follow.repository.js"
+import block_repository from "../repositories/block.repository.js"
+import block_service from "./block.services.js"
 import storage_service from "./storage.services.js"
 import ServerError from "../utils/error.util.js"
 import { USERNAME_COOLDOWN_MS, validateUsernameFormat } from "../utils/username.util.js"
@@ -21,8 +24,11 @@ async function getAllPublic(requester_id, { page = 1, limit = 15, q = '' } = {})
 
     const safeQuery = typeof q === 'string' ? q.trim().slice(0, 80) : ''
 
+    const blockedIds = requester_id ? [...(await block_service.getBlockedIdSet(requester_id))] : []
+
     const { users, pagination } = await user_repository.get({
         exclude_user_id: requester_id || null,
+        exclude_user_ids: blockedIds,
         q: safeQuery,
         page: safePage,
         limit: safeLimit
@@ -49,11 +55,12 @@ async function getAllPublic(requester_id, { page = 1, limit = 15, q = '' } = {})
     }
 }
 
-async function searchPublicUsers(query, limit) {
-    return await user_repository.searchPublicUsers(query, limit)
+async function searchPublicUsers(query, limit, requester_id = null) {
+    const blockedIds = requester_id ? [...(await block_service.getBlockedIdSet(requester_id))] : []
+    return await user_repository.searchPublicUsers(query, limit, { exclude_user_ids: blockedIds })
 }
 
-async function getPublicById(user_id) {
+async function getPublicById(user_id, requester_id = null) {
     if (!mongoose.Types.ObjectId.isValid(user_id)) {
         throw new ServerError("Invalid user id", 400)
     }
@@ -64,11 +71,31 @@ async function getPublicById(user_id) {
         throw new ServerError("User not found", 404)
     }
 
+    if (requester_id && String(requester_id) !== String(user_id)) {
+        const [blockedByTarget, blockedByMe] = await Promise.all([
+            block_repository.getByPair(user_id, requester_id),
+            block_repository.getByPair(requester_id, user_id)
+        ])
+        if (blockedByTarget) {
+            throw new ServerError("User not found", 404)
+        }
+        if (blockedByMe) {
+            return {
+                _id: user._id,
+                nombre: user.nombre,
+                username: user.username || null,
+                avatar_url: user.avatar_url || '',
+                bio: '',
+                is_blocked_by_me: true
+            }
+        }
+    }
+
     return user
 }
 
-async function getOwnProfile(user_id) {
-    const user = await user_repository.getOwnProfileById(user_id)
+async function getOwnProfile(user_id, { includeInactive = false } = {}) {
+    const user = await user_repository.getOwnProfileById(user_id, { includeInactive })
 
     if (!user) {
         throw new ServerError("User not found", 404)
@@ -263,6 +290,120 @@ async function updateOwnUsername(user_id, raw_username) {
     }
 }
 
+const VALID_DM_PRIVACY = ['all', 'following', 'none']
+const NOTIFICATION_PREF_KEYS = ['likes', 'comments', 'mentions', 'follows', 'messages', 'reposts']
+
+async function updatePreferences(user_id, body = {}) {
+    if (!body || typeof body !== 'object') {
+        throw new ServerError('Preferencias invalidas', 400)
+    }
+
+    const updates = {}
+    if (body.dm_privacy !== undefined) {
+        if (typeof body.dm_privacy !== 'string' || !VALID_DM_PRIVACY.includes(body.dm_privacy)) {
+            throw new ServerError('Privacidad de mensajes invalida (all, following, none)', 400)
+        }
+        updates.dm_privacy = body.dm_privacy
+    }
+
+    if (body.notification_preferences !== undefined) {
+        if (!body.notification_preferences || typeof body.notification_preferences !== 'object' || Array.isArray(body.notification_preferences)) {
+            throw new ServerError('Preferencias de notificaciones invalidas', 400)
+        }
+        for (const key of NOTIFICATION_PREF_KEYS) {
+            if (typeof body.notification_preferences[key] === 'boolean') {
+                updates[`notification_preferences.${key}`] = body.notification_preferences[key]
+            }
+        }
+    }
+
+    if (Object.keys(updates).length === 0) {
+        throw new ServerError('No se enviaron preferencias validas para actualizar', 400)
+    }
+
+    const updated = await user_repository.updateById(user_id, { $set: updates })
+    if (!updated) {
+        throw new ServerError('User not found', 404)
+    }
+    return updated
+}
+
+async function muteUser(muter_id, target_user_id, { mute_posts = true, mute_notifications = true } = {}) {
+    if (!mongoose.Types.ObjectId.isValid(target_user_id)) {
+        throw new ServerError('User id invalido', 400)
+    }
+    if (String(muter_id) === String(target_user_id)) {
+        throw new ServerError('No puedes silenciarte a ti mismo', 400)
+    }
+    const target = await user_repository.getPublicProfileById(target_user_id)
+    if (!target) {
+        throw new ServerError('Usuario no encontrado', 404)
+    }
+
+    const safeMutePosts = Boolean(mute_posts)
+    const safeMuteNotifications = Boolean(mute_notifications)
+
+    if (!safeMutePosts && !safeMuteNotifications) {
+        return await unmuteUser(muter_id, target_user_id)
+    }
+
+    await User.findByIdAndUpdate(muter_id, {
+        $pull: { muted_users: { usuario: target_user_id } }
+    })
+    await User.findByIdAndUpdate(muter_id, {
+        $push: {
+            muted_users: {
+                usuario: target_user_id,
+                mute_posts: safeMutePosts,
+                mute_notifications: safeMuteNotifications,
+                fecha: new Date()
+            }
+        }
+    })
+
+    return {
+        muted: true,
+        user_id: String(target_user_id),
+        mute_posts: safeMutePosts,
+        mute_notifications: safeMuteNotifications
+    }
+}
+
+async function unmuteUser(muter_id, target_user_id) {
+    if (!mongoose.Types.ObjectId.isValid(target_user_id)) {
+        throw new ServerError('User id invalido', 400)
+    }
+
+    await User.findByIdAndUpdate(muter_id, {
+        $pull: { muted_users: { usuario: target_user_id } }
+    })
+
+    return {
+        muted: false,
+        user_id: String(target_user_id)
+    }
+}
+
+async function getMutedUsers(user_id) {
+    const doc = await User.findById(user_id)
+        .select('muted_users')
+        .populate('muted_users.usuario', '_id nombre username avatar_url')
+        .lean()
+
+    const list = Array.isArray(doc?.muted_users) ? doc.muted_users : []
+    return list
+        .filter((entry) => entry?.usuario)
+        .map((entry) => ({
+            _id: entry.usuario._id,
+            nombre: entry.usuario.nombre,
+            username: entry.usuario.username || '',
+            avatar_url: entry.usuario.avatar_url || '',
+            mute_posts: entry.mute_posts !== false,
+            mute_notifications: entry.mute_notifications !== false,
+            fecha_silencio: entry.fecha
+        }))
+}
+
 const user_service = {
     getAllPublic,
     searchPublicUsers,
@@ -272,7 +413,11 @@ const user_service = {
     updateOwnAvatar,
     deleteOwnAvatar,
     checkUsernameAvailability,
-    updateOwnUsername
+    updateOwnUsername,
+    updatePreferences,
+    muteUser,
+    unmuteUser,
+    getMutedUsers
 }
 
 export default user_service

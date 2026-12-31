@@ -5,14 +5,39 @@ import ENVIRONMENT from './environment.config.js'
 import corsOptions from './cors.config.js'
 import user_repository from '../repositories/user.repository.js'
 import conversation_repository from '../repositories/conversation.repository.js'
+import block_repository from '../repositories/block.repository.js'
 
 let ioInstance = null
 const onlineSocketsByUser = new Map()
 const lastSeenByUser = new Map()
+export const MAX_LAST_SEEN_ENTRIES = 2000
+
+function recordLastSeen(userId, isoTimestamp) {
+    const key = String(userId)
+    lastSeenByUser.delete(key)
+    if (lastSeenByUser.size >= MAX_LAST_SEEN_ENTRIES) {
+        const oldestKey = lastSeenByUser.keys().next().value
+        if (oldestKey !== undefined) {
+            lastSeenByUser.delete(oldestKey)
+        }
+    }
+    lastSeenByUser.set(key, isoTimestamp)
+}
 
 export function resetPresenceForTests() {
     onlineSocketsByUser.clear()
     lastSeenByUser.clear()
+}
+
+export function getPresenceStoreSizesForTests() {
+    return {
+        online: onlineSocketsByUser.size,
+        lastSeen: lastSeenByUser.size
+    }
+}
+
+export function recordLastSeenForTests(userId, isoTimestamp) {
+    recordLastSeen(userId, isoTimestamp)
 }
 
 export function isUserOnline(userId) {
@@ -41,7 +66,7 @@ export async function authenticateSocket(socket, next) {
         }
 
         const payload = jwt.verify(token, ENVIRONMENT.JWT_SECRET_KEY)
-        if (!payload || payload.purpose || !payload.id || !mongoose.Types.ObjectId.isValid(payload.id)) {
+        if (!payload || payload.purpose || payload.scope === 'appeal_only' || !payload.id || !mongoose.Types.ObjectId.isValid(payload.id)) {
             return next(new Error('AUTH_INVALID'))
         }
 
@@ -56,6 +81,7 @@ export async function authenticateSocket(socket, next) {
             return next(new Error('SESSION_REVOKED'))
         }
 
+        socket.tokenVersion = tokenVersion
         socket.user = {
             id: String(user._id),
             name: user.nombre,
@@ -66,6 +92,30 @@ export async function authenticateSocket(socket, next) {
         return next()
     } catch {
         return next(new Error('AUTH_INVALID'))
+    }
+}
+
+/**
+ * Revalida la sesion de un socket ya conectado contra MongoDB.
+ * En entornos serverless multi-instancia (Vercel), disconnectUserSockets solo alcanza
+ * a la instancia local; esta revalidacion impide que un socket vivo en otra instancia
+ * continue operando tras revocacion de sesiones o suspension de la cuenta.
+ */
+export async function revalidateSocketSession(socket) {
+    try {
+        const userId = socket?.user?.id
+        if (!userId) return false
+        const user = await user_repository.getAuthStatusById(userId)
+        const currentVersion = typeof user?.token_version === 'number' ? user.token_version : 0
+        const socketVersion = typeof socket.tokenVersion === 'number' ? socket.tokenVersion : 0
+        if (!user || !user.activo || !user.email_verificado || socketVersion !== currentVersion) {
+            socket.emit('session:revoked', { reason: 'SESSION_REVOKED' })
+            socket.disconnect(true)
+            return false
+        }
+        return true
+    } catch {
+        return false
     }
 }
 
@@ -107,6 +157,10 @@ export function initSocketServer(httpServer) {
 
         socket.on('conversation:join', async (conversationId, ack) => {
             try {
+                if (!(await revalidateSocketSession(socket))) {
+                    if (typeof ack === 'function') ack({ ok: false, message: 'Sesion revocada' })
+                    return
+                }
                 if (!conversationId || !mongoose.Types.ObjectId.isValid(conversationId)) {
                     if (typeof ack === 'function') ack({ ok: false, message: 'ID de conversacion invalido' })
                     return
@@ -118,6 +172,16 @@ export function initSocketServer(httpServer) {
                 if (!isParticipant) {
                     if (typeof ack === 'function') ack({ ok: false, message: 'No autorizado' })
                     return
+                }
+
+                if ((conv.tipo || 'direct') === 'direct') {
+                    const otherId = (conv.participantes || [])
+                        .map((p) => String(p._id || p))
+                        .find((id) => id !== userId)
+                    if (otherId && await block_repository.isBlockedEitherWay(userId, otherId)) {
+                        if (typeof ack === 'function') ack({ ok: false, message: 'No autorizado' })
+                        return
+                    }
                 }
 
                 socket.join(`conv:${conversationId}`)
@@ -171,7 +235,7 @@ export function initSocketServer(httpServer) {
                 if (set.size === 0) {
                     onlineSocketsByUser.delete(userId)
                     const nowIso = new Date().toISOString()
-                    lastSeenByUser.set(userId, nowIso)
+                    recordLastSeen(userId, nowIso)
                     socket.broadcast.emit('presence:update', {
                         user_id: userId,
                         online: false,
@@ -193,6 +257,22 @@ export function emitToConversation(conversationId, event, payload) {
 export function emitToUser(userId, event, payload) {
     if (!ioInstance || !userId) return
     ioInstance.to(`user:${userId}`).emit(event, payload)
+}
+
+export function disconnectUserSockets(userId, reason = 'SESSION_REVOKED') {
+    if (!ioInstance || !userId) return
+    const key = String(userId)
+    const userRoom = `user:${key}`
+    ioInstance.to(userRoom).emit('session:revoked', { reason })
+    const sockets = onlineSocketsByUser.get(key)
+    if (sockets && sockets.size > 0) {
+        for (const socketId of [...sockets]) {
+            const sock = ioInstance.sockets.sockets.get(socketId)
+            if (sock) {
+                sock.disconnect(true)
+            }
+        }
+    }
 }
 
 export function getSocketServer() {

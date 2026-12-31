@@ -1,6 +1,6 @@
 import express from 'express'
 import { rateLimit } from 'express-rate-limit'
-import authMiddleware from '../middlewares/auth.middleware.js'
+import authMiddleware, { authMiddlewareAllowSuspended } from '../middlewares/auth.middleware.js'
 import {
     authLoginLimiter,
     authRegisterLimiter,
@@ -554,6 +554,6 @@ auth_router.post('/forgot-password', authRecoveryLimiter, forgot_password_limite
 auth_router.post('/reset-password', authRecoveryLimiter, resetPassword)
 
 // Cerrar todas las sesiones activas del usuario (incrementa token_version)
-auth_router.post('/logout-all', authMiddleware, logoutAll)
+auth_router.post('/logout-all', authMiddlewareAllowSuspended, logoutAll)
 
 export default auth_router

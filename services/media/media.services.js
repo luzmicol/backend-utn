@@ -16,6 +16,28 @@ const PROVIDERS = {
     cloudinary: cloudinary_provider
 }
 
+const ALLOWED_POSTER_HOST_SUFFIXES = [
+    '.public.blob.vercel-storage.com',
+    '.blob.vercel-storage.com'
+]
+const ALLOWED_POSTER_EXACT_HOSTS = new Set(['res.cloudinary.com'])
+
+export function isTrustedMediaPosterUrl(rawUrl) {
+    if (typeof rawUrl !== 'string' || !rawUrl.trim()) return false
+    let parsed
+    try {
+        parsed = new URL(rawUrl.trim())
+    } catch {
+        return false
+    }
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return false
+    const host = parsed.hostname.toLowerCase()
+    if (ALLOWED_POSTER_EXACT_HOSTS.has(host)) return true
+    return ALLOWED_POSTER_HOST_SUFFIXES.some(
+        (suffix) => host.endsWith(suffix) && host.length > suffix.length
+    )
+}
+
 const ALERT_THRESHOLDS = [70, 85, 95]
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000
 
@@ -233,7 +255,7 @@ async function confirmUploadIntent(user_id, upload_id, confirmationPayload = {})
 
     const customPosterUrl =
         typeof confirmationPayload.poster_url === 'string' &&
-        /^https:\/\/[^\s]+$/i.test(confirmationPayload.poster_url.trim())
+        isTrustedMediaPosterUrl(confirmationPayload.poster_url)
             ? confirmationPayload.poster_url.trim()
             : null
 

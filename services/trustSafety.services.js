@@ -16,11 +16,12 @@ import Report, {
 import Sanction from '../models/sanction.model.js'
 import Appeal from '../models/appeal.model.js'
 import ModerationLog from '../models/moderationLog.model.js'
-import TrustAlert from '../models/trustAlert.model.js'
-import SuspiciousEvent from '../models/suspiciousEvent.model.js'
+import TrustAlert, { TRUST_ALERT_STATUSES } from '../models/trustAlert.model.js'
+import SuspiciousEvent, { SUSPICIOUS_STATUSES } from '../models/suspiciousEvent.model.js'
 import Policy from '../models/policy.model.js'
 import { recordAuditEntry } from './sanction.services.js'
 import { invalidateTrendingCache } from './explore.services.js'
+import { disconnectUserSockets } from '../config/socket.config.js'
 import { PERMISSIONS, ROLES, hasPermission, canActOnRole } from '../utils/permissions.util.js'
 import ServerError from '../utils/error.util.js'
 
@@ -784,7 +785,7 @@ export async function listSuspiciousEvents({ estado = null, page = 1, limit = 20
     const safePage = Math.max(1, Number.parseInt(page, 10) || 1)
     const safeLimit = Math.min(100, Math.max(1, Number.parseInt(limit, 10) || 20))
     const skip = (safePage - 1) * safeLimit
-    const filter = estado ? { estado } : {}
+    const filter = typeof estado === 'string' && SUSPICIOUS_STATUSES.includes(estado) ? { estado } : {}
 
     const [events, total] = await Promise.all([
         SuspiciousEvent.find(filter)
@@ -841,7 +842,7 @@ export async function listAlerts({ estado = null, page = 1, limit = 20 } = {}) {
     const safePage = Math.max(1, Number.parseInt(page, 10) || 1)
     const safeLimit = Math.min(100, Math.max(1, Number.parseInt(limit, 10) || 20))
     const skip = (safePage - 1) * safeLimit
-    const filter = estado ? { estado } : {}
+    const filter = typeof estado === 'string' && TRUST_ALERT_STATUSES.includes(estado) ? { estado } : {}
 
     const [alerts, total] = await Promise.all([
         TrustAlert.find(filter).sort({ fecha_creacion: -1 }).skip(skip).limit(safeLimit).lean(),
@@ -971,6 +972,7 @@ export async function updateRoleGranular(targetUserId, actor, newRole, motivo = 
     target.rol = newRole
     target.token_version = (typeof target.token_version === 'number' ? target.token_version : 0) + 1
     await target.save()
+    disconnectUserSockets(target._id, 'ROLE_UPDATED')
 
     await recordAuditEntry({
         actor,

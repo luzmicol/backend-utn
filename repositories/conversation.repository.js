@@ -94,9 +94,18 @@ class ConversationRepository {
 
     async getIdsByUserId(user_id) {
         const docs = await Conversation.find({ participantes: user_id })
-            .select('_id')
+            .select('_id ultima_actualizacion eliminada_por')
             .lean()
-        return docs.map((doc) => doc._id)
+        return docs
+            .filter((doc) => {
+                const delEntry = (doc.eliminada_por || []).find(
+                    (e) => String(e?.usuario?._id || e?.usuario) === String(user_id)
+                )
+                if (!delEntry?.fecha) return true
+                const lastAct = doc.ultima_actualizacion ? new Date(doc.ultima_actualizacion).getTime() : 0
+                return lastAct > new Date(delEntry.fecha).getTime()
+            })
+            .map((doc) => doc._id)
     }
 
     async touchLastActivity(conversation_id, preview_text) {

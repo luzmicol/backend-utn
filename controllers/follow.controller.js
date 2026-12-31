@@ -30,7 +30,11 @@ export async function getFollowers(request, response) {
     const { user_id } = request.params
     const { page, limit } = request.query
 
-    const followers = await follow_service.getFollowers(user_id, { page, limit })
+    const followers = await follow_service.getFollowers(user_id, {
+        page,
+        limit,
+        requester_id: request.user?.id || null
+    })
 
     return response.status(200).send({
         ok: true,
@@ -46,7 +50,11 @@ export async function getFollowing(request, response) {
     const { user_id } = request.params
     const { page, limit } = request.query
 
-    const following = await follow_service.getFollowing(user_id, { page, limit })
+    const following = await follow_service.getFollowing(user_id, {
+        page,
+        limit,
+        requester_id: request.user?.id || null
+    })
 
     return response.status(200).send({
         ok: true,

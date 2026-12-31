@@ -78,13 +78,20 @@ async function unfollowUser(follower_id, target_user_id) {
     }
 }
 
-async function getFollowers(target_user_id, { page, limit } = {}) {
+async function getFollowers(target_user_id, { page, limit, requester_id = null } = {}) {
     await validateActiveUser(target_user_id)
 
-    const follows = await follow_repository.getFollowersByUserId(target_user_id, { page, limit })
+    if (requester_id && String(requester_id) !== String(target_user_id)) {
+        await block_service.assertNotBlocked(requester_id, target_user_id, "Usuario no encontrado", 404)
+    }
+
+    const [follows, blockedSet] = await Promise.all([
+        follow_repository.getFollowersByUserId(target_user_id, { page, limit }),
+        requester_id ? block_service.getBlockedIdSet(requester_id) : Promise.resolve(new Set())
+    ])
 
     return follows
-        .filter(item => item.fk_id_seguidor)
+        .filter((item) => item.fk_id_seguidor && !blockedSet.has(String(item.fk_id_seguidor._id)))
         .map(item => ({
             _id: item.fk_id_seguidor._id,
             nombre: item.fk_id_seguidor.nombre,
@@ -94,13 +101,20 @@ async function getFollowers(target_user_id, { page, limit } = {}) {
         }))
 }
 
-async function getFollowing(target_user_id, { page, limit } = {}) {
+async function getFollowing(target_user_id, { page, limit, requester_id = null } = {}) {
     await validateActiveUser(target_user_id)
 
-    const follows = await follow_repository.getFollowingByUserId(target_user_id, { page, limit })
+    if (requester_id && String(requester_id) !== String(target_user_id)) {
+        await block_service.assertNotBlocked(requester_id, target_user_id, "Usuario no encontrado", 404)
+    }
+
+    const [follows, blockedSet] = await Promise.all([
+        follow_repository.getFollowingByUserId(target_user_id, { page, limit }),
+        requester_id ? block_service.getBlockedIdSet(requester_id) : Promise.resolve(new Set())
+    ])
 
     return follows
-        .filter(item => item.fk_id_seguido)
+        .filter((item) => item.fk_id_seguido && !blockedSet.has(String(item.fk_id_seguido._id)))
         .map(item => ({
             _id: item.fk_id_seguido._id,
             nombre: item.fk_id_seguido.nombre,
@@ -112,6 +126,18 @@ async function getFollowing(target_user_id, { page, limit } = {}) {
 
 async function getFollowStatus(follower_id, target_user_id) {
     await validateActiveUser(target_user_id)
+
+    if (String(follower_id) !== String(target_user_id)) {
+        const blockedSet = await block_service.getBlockedIdSet(follower_id)
+        if (blockedSet.has(String(target_user_id))) {
+            return {
+                is_following: false,
+                follows_me: false,
+                is_mutual: false,
+                is_blocked: true
+            }
+        }
+    }
 
     const [existing_follow, reverse_follow] = await Promise.all([
         follow_repository.getByFollowerAndFollowed(follower_id, target_user_id),

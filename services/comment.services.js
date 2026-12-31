@@ -42,6 +42,9 @@ async function validateActivePost(post_id) {
 
 async function createComment(post_id, user_id, contenido) {
     const post = await validateActivePost(post_id)
+    if (post.moderacion?.comentarios_bloqueados) {
+        throw new ServerError("Los comentarios estan deshabilitados en esta publicacion", 403)
+    }
     const postAuthorId = post.fk_id_usuario?._id || post.fk_id_usuario
     await block_service.assertNotBlocked(user_id, postAuthorId, "No puedes comentar en esta publicacion", 403)
     const valid_contenido = validateContenido(contenido)
@@ -50,7 +53,7 @@ async function createComment(post_id, user_id, contenido) {
     const comment_created = await comment_repository.create(user_id, post_id, valid_contenido, menciones)
 
     await notification_service.notify({
-        recipient_id: post.fk_id_usuario?._id || post.fk_id_usuario,
+        recipient_id: postAuthorId,
         actor_id: user_id,
         tipo: 'comment',
         post_id: post._id,
@@ -61,16 +64,30 @@ async function createComment(post_id, user_id, contenido) {
         actor_id: user_id,
         menciones,
         post_id: post._id,
-        comment_id: comment_created._id
+        comment_id: comment_created._id,
+        exclude_recipient_ids: postAuthorId ? [String(postAuthorId)] : []
     })
 
     return comment_created
 }
 
-async function getCommentsByPost(post_id, { page, limit } = {}) {
-    await validateActivePost(post_id)
+async function getCommentsByPost(post_id, { page, limit, requester_id = null } = {}) {
+    const post = await validateActivePost(post_id)
+    const postAuthorId = post.fk_id_usuario?._id || post.fk_id_usuario
+    if (requester_id) {
+        await block_service.assertNotBlocked(requester_id, postAuthorId, "Publicacion no encontrada", 404)
+    }
 
-    return await comment_repository.getActiveByPostId(post_id, { page, limit })
+    const [comments, blockedSet] = await Promise.all([
+        comment_repository.getActiveByPostId(post_id, { page, limit }),
+        requester_id ? block_service.getBlockedIdSet(requester_id) : Promise.resolve(new Set())
+    ])
+
+    if (blockedSet.size === 0) return comments
+    return comments.filter((c) => {
+        const authorId = String(c.fk_id_usuario?._id || c.fk_id_usuario || '')
+        return !blockedSet.has(authorId)
+    })
 }
 
 async function deleteComment(post_id, comment_id, user_id) {

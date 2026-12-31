@@ -7,12 +7,14 @@ import { uploadOptionalPostImages, uploadSingleImage } from '../middlewares/uplo
 import {
     writeContentLimiter,
     interactionLimiter,
-    uploadLimiter
+    uploadLimiter,
+    searchExploreLimiter
 } from '../middlewares/rateLimit.middleware.js'
 import {
     create,
     uploadImage,
     getAll,
+    searchPosts,
     getById,
     updateById,
     deleteById
@@ -123,6 +125,7 @@ post_router.post('/', requireNoRestriction('no_post'), trackSuspiciousActivity('
  *         $ref: '#/components/responses/Unauthorized'
  */
 post_router.get('/', getAll)
+post_router.get('/search', searchExploreLimiter, searchPosts)
 
 /**
  * @openapi

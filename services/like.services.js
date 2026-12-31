@@ -2,6 +2,7 @@ import mongoose from "mongoose"
 import like_repository from "../repositories/like.repository.js"
 import post_repository from "../repositories/post.repository.js"
 import notification_service from "./notification.services.js"
+import block_service from "./block.services.js"
 import ServerError from "../utils/error.util.js"
 
 async function validateActivePost(post_id) {
@@ -20,6 +21,8 @@ async function validateActivePost(post_id) {
 
 async function likePost(post_id, user_id) {
     const post = await validateActivePost(post_id)
+    const postAuthorId = post.fk_id_usuario?._id || post.fk_id_usuario
+    await block_service.assertNotBlocked(user_id, postAuthorId, "No puedes interactuar con esta publicacion", 403)
 
     const existing_like = await like_repository.getByUserAndPost(user_id, post_id)
 
@@ -72,7 +75,9 @@ async function unlikePost(post_id, user_id) {
 }
 
 async function getPostLikesInfo(post_id, user_id) {
-    await validateActivePost(post_id)
+    const post = await validateActivePost(post_id)
+    const postAuthorId = post.fk_id_usuario?._id || post.fk_id_usuario
+    await block_service.assertNotBlocked(user_id, postAuthorId, "Publicacion no encontrada", 404)
 
     const [likes_count, existing_like] = await Promise.all([
         like_repository.countByPostId(post_id),

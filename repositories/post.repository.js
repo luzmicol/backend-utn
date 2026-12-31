@@ -35,6 +35,7 @@ class PostRepository {
         community_id = null,
         feed_author_ids = null,
         feed_community_ids = null,
+        exclude_author_ids = [],
         page = 1,
         limit = 20
     } = {}) {
@@ -61,17 +62,24 @@ class PostRepository {
                 filter.$or = orClauses
             }
         }
+        if (!user_id && Array.isArray(exclude_author_ids) && exclude_author_ids.length > 0) {
+            filter.fk_id_usuario = { ...(typeof filter.fk_id_usuario === 'object' ? filter.fk_id_usuario : {}), $nin: exclude_author_ids }
+        }
 
-        const [posts, total] = await Promise.all([
-            Post.find(filter)
-                .sort({ fecha_creacion: -1, _id: -1 })
-                .skip(skip)
-                .limit(safeLimit)
-                .populate('fk_id_usuario', 'nombre username avatar_url')
-                .populate('fk_id_comunidad', 'nombre')
-                .populate('menciones.fk_id_usuario', 'nombre username avatar_url'),
-            Post.countDocuments(filter)
-        ])
+        let findQuery = Post.find(filter)
+            .sort({ fecha_creacion: -1, _id: -1 })
+            .skip(skip)
+            .limit(safeLimit)
+            .populate('fk_id_usuario', 'nombre username avatar_url')
+            .populate('fk_id_comunidad', 'nombre')
+            .populate('menciones.fk_id_usuario', 'nombre username avatar_url')
+        if (typeof findQuery?.lean === 'function') findQuery = findQuery.lean()
+        if (typeof findQuery?.maxTimeMS === 'function') findQuery = findQuery.maxTimeMS(8000)
+
+        let countQuery = Post.countDocuments(filter)
+        if (typeof countQuery?.maxTimeMS === 'function') countQuery = countQuery.maxTimeMS(8000)
+
+        const [posts, total] = await Promise.all([findQuery, countQuery])
 
         return {
             posts,
@@ -94,10 +102,60 @@ class PostRepository {
             .populate('menciones.fk_id_usuario', 'nombre username avatar_url')
     }
 
+    async searchActive({ q = '', exclude_author_ids = [], page = 1, limit = 20 } = {}) {
+        const safePage = Math.max(Number.parseInt(page, 10) || 1, 1)
+        const safeLimit = Math.min(Math.max(Number.parseInt(limit, 10) || 20, 1), 50)
+        const skip = (safePage - 1) * safeLimit
+        const trimmed = typeof q === 'string' ? q.trim().slice(0, 120) : ''
+
+        if (!trimmed) {
+            return {
+                posts: [],
+                pagination: { page: safePage, limit: safeLimit, total: 0, has_more: false }
+            }
+        }
+
+        const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+        const filter = {
+            activo: true,
+            contenido: { $regex: escaped, $options: 'i' }
+        }
+        if (Array.isArray(exclude_author_ids) && exclude_author_ids.length > 0) {
+            filter.fk_id_usuario = { $nin: exclude_author_ids }
+        }
+
+        let findQuery = Post.find(filter)
+            .sort({ fecha_creacion: -1, _id: -1 })
+            .skip(skip)
+            .limit(safeLimit)
+            .populate('fk_id_usuario', 'nombre username avatar_url')
+            .populate('fk_id_comunidad', 'nombre')
+            .populate('menciones.fk_id_usuario', 'nombre username avatar_url')
+        if (typeof findQuery?.lean === 'function') findQuery = findQuery.lean()
+        if (typeof findQuery?.maxTimeMS === 'function') findQuery = findQuery.maxTimeMS(8000)
+
+        let countQuery = Post.countDocuments(filter)
+        if (typeof countQuery?.maxTimeMS === 'function') countQuery = countQuery.maxTimeMS(8000)
+
+        const [posts, total] = await Promise.all([findQuery, countQuery])
+
+        return {
+            posts,
+            pagination: {
+                page: safePage,
+                limit: safeLimit,
+                total,
+                has_more: skip + posts.length < total
+            }
+        }
+    }
+
     async updateContentById(post_id, contenido, menciones = [], imagen_url, imagen_width, imagen_height, imagenes) {
         const update_fields = {
             contenido: contenido,
-            menciones: menciones
+            menciones: menciones,
+            editado: true,
+            fecha_edicion: new Date()
         }
         if (imagen_url !== undefined) {
             update_fields.imagen_url = imagen_url

@@ -1,4 +1,4 @@
-import ModerationLog from '../models/moderationLog.model.js'
+import ModerationLog, { MODERATION_ACTIONS } from '../models/moderationLog.model.js'
 
 class ModerationLogRepository {
     async create(entry) {
@@ -13,7 +13,9 @@ class ModerationLogRepository {
         const skip = (safePage - 1) * safeLimit
 
         const filter = {}
-        if (accion) filter.accion = accion
+        if (typeof accion === 'string' && MODERATION_ACTIONS.includes(accion)) {
+            filter.accion = accion
+        }
 
         const [logs, total] = await Promise.all([
             ModerationLog.find(filter)

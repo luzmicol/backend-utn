@@ -92,7 +92,6 @@ trustAlertSchema.index(
     { clave_deduplicacion: 1 },
     {
         unique: true,
-        sparse: true,
         partialFilterExpression: { estado: { $in: ['open', 'acknowledged'] }, clave_deduplicacion: { $type: 'string' } }
     }
 )

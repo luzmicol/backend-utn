@@ -59,20 +59,25 @@ async function create(user_id, nombre, descripcion) {
     return community_created
 }
 
-async function getAll({ page, limit } = {}) {
-    const communities = await community_repository.getAllActive({ page, limit })
-    if (communities.length === 0) return []
+async function getAll({ q = '', page, limit } = {}) {
+    const { communities, pagination } = await community_repository.getAllActive({ q, page, limit })
+    if (communities.length === 0) {
+        return { communities: [], pagination }
+    }
 
     const communityIds = communities.map((c) => c._id)
     const countsMap = await community_member_repository.getCountsByCommunityIds(communityIds)
 
-    return communities.map((community) => {
-        const plain = typeof community.toObject === 'function' ? community.toObject() : { ...community }
-        return {
-            ...plain,
-            members_count: countsMap.get(String(plain._id)) ?? 0
-        }
-    })
+    return {
+        communities: communities.map((community) => {
+            const plain = typeof community.toObject === 'function' ? community.toObject() : { ...community }
+            return {
+                ...plain,
+                members_count: countsMap.get(String(plain._id)) ?? 0
+            }
+        }),
+        pagination
+    }
 }
 
 async function getById(community_id) {

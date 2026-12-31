@@ -60,7 +60,7 @@ class MessageRepository {
             .populate('fk_id_usuario_objetivo', 'nombre username avatar_url')
     }
 
-    async getByConversationPaginated(conversation_id, { page = 1, limit = 30 } = {}) {
+    async getByConversationPaginated(conversation_id, { page = 1, limit = 30, afterDate = null } = {}) {
         const safePage = Math.max(Number(page) || 1, 1)
         const safeLimit = Math.min(Math.max(Number(limit) || 30, 1), 100)
         const skip = (safePage - 1) * safeLimit
@@ -68,6 +68,9 @@ class MessageRepository {
         const filter = {
             fk_id_conversacion: conversation_id,
             activo: true
+        }
+        if (afterDate) {
+            filter.fecha_creacion = { $gt: new Date(afterDate) }
         }
 
         const [messages, total] = await Promise.all([
