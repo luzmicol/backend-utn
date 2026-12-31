@@ -73,7 +73,10 @@ function createAuthMiddleware({ allowSuspendedAppeal = false } = {}) {
                 email: user.email,
                 rol: user.rol || 'user',
                 suspended: Boolean(activeSuspension),
-                appeal_only: Boolean(activeSuspension || isAppealOnlyToken)
+                appeal_only: Boolean(activeSuspension || isAppealOnlyToken),
+                legal_status: user.legal_status ?? null,
+                legal_acceptance: user.legal_acceptance ?? null,
+                auth_legal_loaded: true
             }
 
             next()

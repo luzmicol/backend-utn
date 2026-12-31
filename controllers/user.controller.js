@@ -37,6 +37,7 @@ export async function getMe(request, response) {
         includeInactive: Boolean(request.user?.suspended)
     })
     const userObj = typeof user?.toJSON === 'function' ? user.toJSON() : user
+    response.setHeader('Cache-Control', 'private, no-store')
     return response.status(200).send({
         message: "Get authenticated user profile successfully",
         status: 200,

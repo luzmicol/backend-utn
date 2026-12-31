@@ -16,9 +16,18 @@ export async function requireLegalNotRejected(request, _response, next) {
             return next(new ServerError('Authentication required', 401))
         }
 
-        const user = await User.findById(request.user.id)
-            .select('legal_status legal_acceptance')
-            .lean()
+        let user
+        if (request.user.auth_legal_loaded === true) {
+            // Reutiliza los datos legales ya leidos desde MongoDB por authMiddleware en este mismo request
+            user = {
+                legal_status: request.user.legal_status,
+                legal_acceptance: request.user.legal_acceptance
+            }
+        } else {
+            user = await User.findById(request.user.id)
+                .select('legal_status legal_acceptance')
+                .lean()
+        }
 
         if (!user) {
             return next(new ServerError('Authentication required', 401))

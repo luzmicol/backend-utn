@@ -77,7 +77,7 @@ class UserRepository {
 
     async getAuthStatusById(user_id){
         const result = await User.findById(user_id)
-            .select('_id nombre username email avatar_url activo inactivation_reason email_verificado rol token_version')
+            .select('_id nombre username email avatar_url activo inactivation_reason email_verificado rol token_version legal_status legal_acceptance')
             .lean()
         return result
     }
