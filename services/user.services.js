@@ -71,6 +71,15 @@ async function getPublicById(user_id, requester_id = null) {
         throw new ServerError("User not found", 404)
     }
 
+    const publicUser = {
+        _id: user._id,
+        nombre: user.nombre || '',
+        username: user.username || null,
+        avatar_url: user.avatar_url || '',
+        bio: user.bio || '',
+        fecha_creacion: user.fecha_creacion || null
+    }
+
     if (requester_id && String(requester_id) !== String(user_id)) {
         const [blockedByTarget, blockedByMe] = await Promise.all([
             block_repository.getByPair(user_id, requester_id),
@@ -81,17 +90,17 @@ async function getPublicById(user_id, requester_id = null) {
         }
         if (blockedByMe) {
             return {
-                _id: user._id,
-                nombre: user.nombre,
-                username: user.username || null,
-                avatar_url: user.avatar_url || '',
+                _id: publicUser._id,
+                nombre: publicUser.nombre,
+                username: publicUser.username,
+                avatar_url: publicUser.avatar_url,
                 bio: '',
                 is_blocked_by_me: true
             }
         }
     }
 
-    return user
+    return publicUser
 }
 
 async function getOwnProfile(user_id, { includeInactive = false } = {}) {

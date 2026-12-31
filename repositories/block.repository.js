@@ -8,6 +8,16 @@ class BlockRepository {
         })
     }
 
+    async getByPair(blocker_id, blocked_id) {
+        if (!blocker_id || !blocked_id) return null
+        return await Block.findOne({
+            fk_id_bloqueador: blocker_id,
+            fk_id_bloqueado: blocked_id
+        })
+            .select('_id')
+            .lean()
+    }
+
     async deleteByPair(blocker_id, blocked_id) {
         return await Block.findOneAndDelete({
             fk_id_bloqueador: blocker_id,
