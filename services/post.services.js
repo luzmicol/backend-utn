@@ -316,18 +316,29 @@ async function getAll({
     }
 }
 
-async function getById(post_id, requester_id = null) {
+const STAFF_ROLES = new Set(['moderator', 'admin', 'super_admin', 'trust_safety_analyst', 'community_moderator'])
+
+async function getById(post_id, requester_id = null, requester_rol = 'user') {
     if (!mongoose.Types.ObjectId.isValid(post_id)) {
         throw new ServerError("Post id invalido", 400)
     }
 
-    const post = await post_repository.getActiveById(post_id)
+    const isStaff = STAFF_ROLES.has(requester_rol)
+    let post = await post_repository.getActiveById(post_id)
+
+    if (!post && isStaff) {
+        const { default: Post } = await import('../models/post.model.js')
+        post = await Post.findById(post_id)
+            .populate('fk_id_usuario', 'nombre username avatar_url activo')
+            .populate('fk_id_comunidad', 'nombre')
+            .lean()
+    }
 
     if (!post) {
         throw new ServerError("Publicacion no encontrada", 404)
     }
 
-    if (requester_id) {
+    if (requester_id && !isStaff) {
         const authorId = post.fk_id_usuario?._id || post.fk_id_usuario
         await block_service.assertNotBlocked(requester_id, authorId, "Publicacion no encontrada", 404)
     }

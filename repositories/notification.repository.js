@@ -8,7 +8,11 @@ class NotificationRepository {
         post_id = null,
         comment_id = null,
         conversation_id = null,
-        message_id = null
+        message_id = null,
+        report_id = null,
+        titulo = '',
+        mensaje = '',
+        url_destino = ''
     }) {
         return await Notification.create({
             fk_id_destinatario: recipient_id,
@@ -17,7 +21,11 @@ class NotificationRepository {
             fk_id_publicacion: post_id,
             fk_id_comentario: comment_id,
             fk_id_conversacion: conversation_id,
-            fk_id_mensaje: message_id
+            fk_id_mensaje: message_id,
+            fk_id_reporte: report_id,
+            titulo,
+            mensaje,
+            url_destino
         })
     }
 
@@ -42,7 +50,9 @@ class NotificationRepository {
         ])
 
         return {
-            notifications: notifications.filter((n) => n.fk_id_emisor),
+            notifications: notifications.filter(
+                (n) => n.fk_id_emisor || String(n.tipo || '').startsWith('moderation_')
+            ),
             pagination: {
                 page: safePage,
                 limit: safeLimit,

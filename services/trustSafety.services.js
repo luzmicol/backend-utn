@@ -289,9 +289,14 @@ export async function getReportDetail(reportId, actor) {
     // Cargar snapshot seguro del recurso denunciado (mensajes privados requieren permiso especifico + auditoria)
     let targetSnapshot = null
     if (report.tipo_recurso === 'post') {
-        targetSnapshot = await Post.findById(report.recurso_id).populate('fk_id_usuario', 'nombre username').lean()
+        targetSnapshot = await Post.findById(report.recurso_id)
+            .populate('fk_id_usuario', 'nombre username avatar_url activo')
+            .populate('fk_id_comunidad', 'nombre')
+            .lean()
     } else if (report.tipo_recurso === 'comment') {
-        targetSnapshot = await Comment.findById(report.recurso_id).populate('fk_id_usuario', 'nombre username').lean()
+        targetSnapshot = await Comment.findById(report.recurso_id)
+            .populate('fk_id_usuario', 'nombre username avatar_url activo')
+            .lean()
     } else if (report.tipo_recurso === 'community') {
         targetSnapshot = await Community.findById(report.recurso_id).populate('fk_id_creador', 'nombre username').lean()
     } else if (report.tipo_recurso === 'user') {
@@ -401,6 +406,42 @@ export async function updateReportWorkflow(reportId, actor, payload = {}) {
         estado_anterior: { estado: prevState },
         estado_posterior: { estado: report.estado, gravedad: report.gravedad, prioridad: report.prioridad }
     })
+
+    // Notificar al denunciante solo cuando cambia el estado real (sin duplicados)
+    if (estado && estado !== prevState && report.fk_id_denunciante) {
+        const { default: notification_service } = await import('./notification.services.js')
+        if (estado === 'reviewing') {
+            await notification_service.notify({
+                recipient_id: report.fk_id_denunciante,
+                actor_id: actor.id,
+                tipo: 'moderation_report_reviewing',
+                report_id: report._id,
+                titulo: 'Tu denuncia está siendo revisada.',
+                mensaje: 'El equipo de moderación de LOOP está evaluando el contenido que reportaste.',
+                url_destino: '/notifications'
+            })
+        } else if (estado === 'resolved') {
+            await notification_service.notify({
+                recipient_id: report.fk_id_denunciante,
+                actor_id: actor.id,
+                tipo: 'moderation_report_resolved',
+                report_id: report._id,
+                titulo: 'Tu denuncia fue revisada.',
+                mensaje: 'El equipo de moderación ha finalizado la evaluación de tu reporte y aplicó las medidas correspondientes.',
+                url_destino: '/notifications'
+            })
+        } else if (estado === 'dismissed') {
+            await notification_service.notify({
+                recipient_id: report.fk_id_denunciante,
+                actor_id: actor.id,
+                tipo: 'moderation_report_dismissed',
+                report_id: report._id,
+                titulo: 'Tu denuncia fue revisada.',
+                mensaje: 'Después de evaluar el contenido, el equipo de moderación determinó que no corresponde aplicar medidas.',
+                url_destino: '/notifications'
+            })
+        }
+    }
 
     return report
 }

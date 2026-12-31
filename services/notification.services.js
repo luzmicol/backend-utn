@@ -10,10 +10,15 @@ async function notify({
     post_id = null,
     comment_id = null,
     conversation_id = null,
-    message_id = null
+    message_id = null,
+    report_id = null,
+    titulo = '',
+    mensaje = '',
+    url_destino = '',
+    allow_self = false
 }) {
     if (!recipient_id || !actor_id) return null
-    if (String(recipient_id) === String(actor_id)) return null
+    if (!allow_self && String(recipient_id) === String(actor_id)) return null
 
     try {
         const created = await notification_repository.create({
@@ -23,7 +28,11 @@ async function notify({
             post_id,
             comment_id,
             conversation_id,
-            message_id
+            message_id,
+            report_id,
+            titulo,
+            mensaje,
+            url_destino
         })
         if (created) {
             emitToUser(String(recipient_id), 'notification:new', {

@@ -14,8 +14,36 @@ import moderation_log_repository from '../repositories/moderationLog.repository.
 import user_repository from '../repositories/user.repository.js'
 import post_repository from '../repositories/post.repository.js'
 import comment_repository from '../repositories/comment.repository.js'
+import notification_service from './notification.services.js'
 import { invalidateTrendingCache } from './explore.services.js'
 import ServerError from '../utils/error.util.js'
+
+const REASON_LABELS_ES = {
+    spam: 'spam o contenido engañoso',
+    harassment: 'acoso o intimidación',
+    bullying: 'acoso o intimidación',
+    hate_speech: 'odio o discriminación',
+    discrimination: 'odio o discriminación',
+    nsfw: 'contenido sexual o inapropiado',
+    violence: 'violencia o contenido peligroso',
+    threats: 'violencia o contenido peligroso',
+    impersonation: 'suplantación de identidad o fraude',
+    scam: 'suplantación de identidad o fraude',
+    fake_account: 'suplantación de identidad o fraude',
+    misleading_ads: 'spam o contenido engañoso',
+    doxxing: 'exposición de información personal',
+    illegal_content: 'contenido ilegal',
+    misinformation: 'desinformación',
+    other: 'otro motivo'
+}
+
+const RESOURCE_LABELS_ES = {
+    post: 'Una publicación',
+    comment: 'Un comentario',
+    user: 'El perfil',
+    community: 'Una comunidad',
+    message: 'Un mensaje'
+}
 
 const VALID_ROLES = ['user', 'moderator', 'admin']
 
@@ -76,13 +104,63 @@ async function createReport(reporter_id, { tipo_recurso, recurso_id, motivo, des
     }
 
     try {
-        return await report_repository.create({
+        const created = await report_repository.create({
             fk_id_denunciante: reporter_id,
             tipo_recurso,
             recurso_id,
             motivo,
             descripcion: safeDescription
         })
+
+        // Notificar al equipo de moderacion con texto natural y acceso directo al caso
+        try {
+            let targetHandle = ''
+            if (tipo_recurso === 'post') {
+                const p = await Post.findById(recurso_id).populate('fk_id_usuario', 'nombre username').lean()
+                targetHandle = p?.fk_id_usuario?.username ? `@${p.fk_id_usuario.username}` : (p?.fk_id_usuario?.nombre || '')
+            } else if (tipo_recurso === 'comment') {
+                const c = await Comment.findById(recurso_id).populate('fk_id_usuario', 'nombre username').lean()
+                targetHandle = c?.fk_id_usuario?.username ? `@${c.fk_id_usuario.username}` : (c?.fk_id_usuario?.nombre || '')
+            } else if (tipo_recurso === 'user') {
+                const u = await User.findById(recurso_id).select('nombre username').lean()
+                targetHandle = u?.username ? `@${u.username}` : (u?.nombre || '')
+            } else if (tipo_recurso === 'community') {
+                const comm = await Community.findById(recurso_id).select('nombre').lean()
+                targetHandle = comm?.nombre || ''
+            }
+
+            const resourceLabel = RESOURCE_LABELS_ES[tipo_recurso] || 'Un contenido'
+            const reasonLabel = REASON_LABELS_ES[motivo] || 'incumplimiento de normas'
+            const subject = targetHandle ? `${resourceLabel} de ${targetHandle}` : resourceLabel
+            const messageText = `${subject} fue denunciado por ${reasonLabel}.`
+
+            const moderators = await User.find({
+                rol: { $in: ['moderator', 'admin', 'super_admin', 'trust_safety_analyst', 'community_moderator'] },
+                activo: true
+            }).select('_id').lean()
+
+            await Promise.all(
+                moderators
+                    .filter((m) => String(m._id) !== String(reporter_id))
+                    .map((mod) =>
+                        notification_service.notify({
+                            recipient_id: mod._id,
+                            actor_id: reporter_id,
+                            tipo: 'moderation_report_new',
+                            report_id: created._id,
+                            post_id: tipo_recurso === 'post' ? recurso_id : null,
+                            comment_id: tipo_recurso === 'comment' ? recurso_id : null,
+                            titulo: 'Nueva denuncia',
+                            mensaje: messageText,
+                            url_destino: `/moderation?report=${created._id}`
+                        })
+                    )
+            )
+        } catch (notifyErr) {
+            console.error('[Report] Error notificando a moderadores:', notifyErr?.message || notifyErr)
+        }
+
+        return created
     } catch (error) {
         if (error?.code === 11000) {
             throw new ServerError('Ya existe una denuncia pendiente para este recurso', 409)

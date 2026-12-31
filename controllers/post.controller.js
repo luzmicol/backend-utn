@@ -75,7 +75,11 @@ export async function getAll(request, response) {
 export async function getById(request, response) {
     const { post_id } = request.params
 
-    const post = await post_service.getById(post_id, request.user?.id || null)
+    const post = await post_service.getById(
+        post_id,
+        request.user?.id || null,
+        request.user?.rol || 'user'
+    )
 
     return response.status(200).send({
         ok: true,

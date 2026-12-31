@@ -5,7 +5,19 @@ import { COMMENT_COLLECTION_NAME } from "./comment.model.js"
 import { CONVERSATION_COLLECTION_NAME } from "./conversation.model.js"
 import { MESSAGE_COLLECTION_NAME } from "./message.model.js"
 
-export const NOTIFICATION_TYPES = ['follow', 'like', 'comment', 'repost', 'mention', 'message']
+export const NOTIFICATION_TYPES = [
+    'follow',
+    'like',
+    'comment',
+    'repost',
+    'mention',
+    'message',
+    'moderation_report_new',
+    'moderation_report_reviewing',
+    'moderation_report_resolved',
+    'moderation_report_dismissed',
+    'moderation_action'
+]
 
 const notificationSchema = new mongoose.Schema(
     {
@@ -43,6 +55,25 @@ const notificationSchema = new mongoose.Schema(
             type: mongoose.Schema.Types.ObjectId,
             default: null,
             ref: MESSAGE_COLLECTION_NAME
+        },
+        fk_id_reporte: {
+            type: mongoose.Schema.Types.ObjectId,
+            default: null
+        },
+        titulo: {
+            type: String,
+            default: '',
+            maxlength: 160
+        },
+        mensaje: {
+            type: String,
+            default: '',
+            maxlength: 500
+        },
+        url_destino: {
+            type: String,
+            default: '',
+            maxlength: 300
         },
         leida: {
             type: Boolean,
